@@ -1,0 +1,28 @@
+{
+  "name": "share",
+  "version": "0.1.0",
+  "description": "MCP server and CLI for publishing to Share (share.aricummings.com)",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "share": "dist/share.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node build.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
+    "test:e2e": "node --test test/e2e.test.ts"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# share-launch: runs dist/share.mjs with SHARE_TOKEN set. If SHARE_TOKEN is not already in the
+# environment, it is read from Proton Pass with pass-cli (vault "Aetheris", item
+# "Share API token (Aetheris)", field "password"). The token is never printed.
+#
+#   share-launch mcp              # stdio MCP server (for the MCP client config)
+#   share-launch put paper.md     # any CLI command
+#
+# Overrides: SHARE_MJS (path to share.mjs), SHARE_PASS_VAULT, SHARE_PASS_ITEM, SHARE_PASS_FIELD,
+# PROTON_PASS_AGENT_REASON (audit reason shown in Proton Pass).
+set -eu
+
+die() {
+  printf 'share-launch: %s\n' "$*" >&2
+  exit 1
+}
+
+# Find share.mjs next to this script (bin/../dist/share.mjs, or the same directory), following a
+# symlink to the launcher if there is one.
+self=$0
+if command -v readlink >/dev/null 2>&1 && target=$(readlink -f -- "$self" 2>/dev/null) && [ -n "$target" ]; then
+  self=$target
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
+mjs=${SHARE_MJS:-}
+if [ -z "$mjs" ]; then
+  for c in "$here/../dist/share.mjs" "$here/share.mjs" "$here/../share.mjs"; do
+    if [ -f "$c" ]; then
+      mjs=$c
+      break
+    fi
+  done
+fi
+[ -n "$mjs" ] && [ -f "$mjs" ] || die "cannot find share.mjs (looked in $here/../dist, $here); set SHARE_MJS"
+
+command -v node >/dev/null 2>&1 || die "node is not on PATH (Node 22 or newer is required)"
+
+if [ -z "${SHARE_TOKEN:-}" ]; then
+  command -v pass-cli >/dev/null 2>&1 ||
+    die "SHARE_TOKEN is not set and pass-cli is not installed. Install and log in to pass-cli, or export SHARE_TOKEN."
+  vault=${SHARE_PASS_VAULT:-Aetheris}
+  item=${SHARE_PASS_ITEM:-Share API token (Aetheris)}
+  field=${SHARE_PASS_FIELD:-password}
+  PROTON_PASS_AGENT_REASON=${PROTON_PASS_AGENT_REASON:-Share MCP/CLI publishing for Aetheris}
+  export PROTON_PASS_AGENT_REASON
+  # stderr from pass-cli is discarded: it never contains the secret, but keep the output quiet and
+  # give our own message instead.
+  if ! SHARE_TOKEN=$(pass-cli item view --vault-name "$vault" --item-title "$item" --field "$field" 2>/dev/null); then
+    die "could not read \"$item\" ($field) from vault \"$vault\" with pass-cli. Check 'pass-cli info' (logged in?) and that the item exists, or export SHARE_TOKEN."
+  fi
+  # Trim surrounding whitespace/newlines.
+  SHARE_TOKEN=$(printf '%s' "$SHARE_TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  [ -n "$SHARE_TOKEN" ] || die "pass-cli returned an empty value for \"$item\" ($field) in vault \"$vault\""
+  export SHARE_TOKEN
+fi
+
+exec node "$mjs" "$@"
