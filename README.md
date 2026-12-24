@@ -63,6 +63,12 @@ share-launch --version
 share-launch token check
 ```
 
+Without root, a per-user install works the same way (this is how Aetheris's brain host has it):
+`~/.local/share/share/dist/share.mjs`, `~/.local/share/share/bin/share-launch` and a link
+`~/.local/bin/share-launch`. Where `pass-cli` has no plain session, run the launcher inside
+`pass-cli run` with an env file holding `SHARE_TOKEN=pass://Aetheris/Share API token (Aetheris)/password`;
+the launcher sees `SHARE_TOKEN` set and skips its own vault read.
+
 The launcher finds `share.mjs` at `../dist/share.mjs` relative to its real path, or in its own
 directory, so keeping both files in one folder also works. You can override the location with
 `SHARE_MJS=/path/to/share.mjs`.
