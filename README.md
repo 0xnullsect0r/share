@@ -20,11 +20,25 @@ License: AGPL-3.0-or-later (see `LICENSE`).
 
 ## Quick start (for a Claude Code session or a human on the VM)
 
+On Aetheris's host, `pass-cli` has no plain session, so every command runs inside `pass-cli run`
+with an env file that names the token (see [Install](#install-on-the-vm-where-aetheris-runs) for
+creating `share.env`):
+
+```sh
+pass-cli run --env-file share.env -- share-launch token check
+pass-cli run --env-file share.env -- share-launch put ~/paper.md --title "My Paper"
+```
+
+Where `pass-cli` does have a session (or `SHARE_TOKEN` is already exported), drop the
+`pass-cli run --env-file share.env --` prefix:
+
 ```sh
 share-launch token check                                  # confirms the token works
 share-launch put ~/paper.md --title "My Paper"            # prints https://share.aricummings.com/my-paper
 share-launch put ~/family.pdf --visibility unlisted       # unguessable link, not indexed
 share-launch put ~/notes.md --visibility password         # prints the link, plus the generated password on stderr
+share-launch update my-paper ~/paper-v2.md                # new version, same URL
+share-launch ls                                           # what's published
 ```
 
 From an MCP client, call `share_publish` with `{"path": "/home/aric/paper.md", "title": "My Paper"}`
@@ -65,9 +79,23 @@ share-launch token check
 
 Without root, a per-user install works the same way (this is how Aetheris's brain host has it):
 `~/.local/share/share/dist/share.mjs`, `~/.local/share/share/bin/share-launch` and a link
-`~/.local/bin/share-launch`. Where `pass-cli` has no plain session, run the launcher inside
-`pass-cli run` with an env file holding `SHARE_TOKEN=pass://Aetheris/Share API token (Aetheris)/password`;
-the launcher sees `SHARE_TOKEN` set and skips its own vault read.
+`~/.local/bin/share-launch`.
+
+Where `pass-cli` has no plain session (Aetheris's host), run the launcher inside `pass-cli run`
+with an env file. Create `share.env` once, readable only by you. It holds a `pass://` reference,
+not the token, and the value needs no quotes even though it contains spaces and parentheses:
+
+```sh
+printf '%s\n' 'SHARE_TOKEN=pass://Aetheris/Share API token (Aetheris)/password' > share.env
+chmod 600 share.env
+
+pass-cli run --env-file share.env -- share-launch token check
+pass-cli run --env-file share.env -- share-launch put ~/paper.md --title "My Paper"
+```
+
+`pass-cli run` resolves the reference and starts `share-launch` with `SHARE_TOKEN` set, so the
+launcher skips its own vault read. Use the same prefix for every command, including `mcp`
+(`"command": "pass-cli", "args": ["run", "--env-file", "/path/to/share.env", "--", "share-launch", "mcp"]`).
 
 The launcher finds `share.mjs` at `../dist/share.mjs` relative to its real path, or in its own
 directory, so keeping both files in one folder also works. You can override the location with
@@ -133,13 +161,21 @@ and never prints the value.
   30 s, 8 tries in a row), asks the server for its `Upload-Offset`, and resumes from there. Files
   are never loaded into memory whole: a 300 MB upload peaks at about 110 MB RSS in the test.
 - **Visibility:** `public` (default) gets a readable slug (`/my-paper`, from `slug` or the title).
-  `unlisted` gets a random 12-character id, `noindex`, and is never listed. `password` gets a random
+  `unlisted` gets a random 12-character id and `noindex`, and is never shown on the public index
+  (it still appears in your own `share ls`). `password` gets a random
   id plus a password. If you ask for `password` without giving one, the client generates an
   18-character password and returns it once as `password`. Send it to Ari by DM.
 - **Expiry** (`expires_in` / `--expires`): `30m`, `24h`, `7d`, `2w` (sent as `14d`), a number of
   seconds, or an ISO date (sent as `expires_at`). After expiry the item returns 410.
 - **Comments** default to on for documents and off for bundles and raw files (decided by the
   server).
+- **Links:** the item page is `/<id>`; the file itself downloads from `/<id>/dl/<filename>`
+  (`download_url`). A new version keeps the page URL, but if its file name differs, the **old
+  download link returns 404**. If download links were shared, upload the new version under the
+  same file name. `update` warns when the primary file name changes.
+- **Views** count page views by browsers only: bots and non-browser clients such as `curl` are
+  excluded, and each visitor counts once per item per day. Downloads count `/dl/` and `/zip`
+  fetches.
 
 ---
 
@@ -187,7 +223,9 @@ visibility, expiry and counters.
   (`"never"` clears it), `max_downloads` (`null` clears it), `comments` (`true`/`false`/`"on"`/
   `"off"`/`"locked"`), `listed`, `paper`.
 - A path, paths or content uploads a **new version** (`POST /items/{id}/versions`). The URL stays
-  the same and the last 5 versions are kept. Large files go through tus here too.
+  the same and the last 5 versions are kept. Large files go through tus here too, and the secret
+  guard applies. The download URL is `/<id>/dl/<filename>`, so a new version with a different file
+  name breaks the old download link (a warning says so); keep the file name if links were shared.
 - Changing a public item to `unlisted` or `password` gives it a **new id**. The result has
   `previous_id` and the new `url`, so send Ari the new link.
 - `{id, visibility: "password"}` with no password generates one and returns it, which replaces
@@ -233,6 +271,14 @@ share put <path...> [options]
     --alias-prefix <legacy dir>      prefix alias for a bundle
     --alias-mode serve|redirect      (default serve)   --alias-until <ISO>
     --allow-secret-risk   --json
+share update <id|url> [path...] [options]
+    --title <t> --description <d> --author <a> --slug <s>
+    --visibility public|unlisted|password  --password <p>
+    --expires 30m|24h|7d|2w|<seconds>|<ISO>|never
+    --max-downloads <n>|none
+    --comments | --no-comments | --locked
+    --listed | --unlisted              (public index listing only; not the visibility)
+    --allow-secret-risk   --json
 share ls [query] [--limit n] [--kind k] [--visibility v] [--deleted] [--json]
 share get <id|url>
 share rm <id|url>
@@ -247,7 +293,63 @@ share mcp
 ```
 
 `put` prints only the URL on stdout. A generated password and any warnings go to stderr, and
-`--json` prints the full result. Exit codes: `0` ok, `1` API or network error, `2` usage or
+`--json` prints the full result:
+
+```sh
+$ share-launch put report.pdf --visibility password --json
+{
+  "url": "https://share.aricummings.com/k3x9mq2wza7p",
+  "download_url": "https://share.aricummings.com/k3x9mq2wza7p/dl/report.pdf",
+  "id": "k3x9mq2wza7p",
+  "visibility": "password",
+  "expires_at": null,
+  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "warnings": [],
+  "kind": "pdf",
+  "files": 1,
+  "password": "Hq7mVb2xKpR4tNw9Zc"
+}
+```
+
+`password` is only there when the client generated one; `expires_at` is an ISO date when an
+expiry was set.
+
+### `update`
+
+`share update <id|url> [path...] [flags]` is the CLI form of `share_update`. Paths upload a new
+version (one path as itself, several as a bundle; tus for big files; the secret guard applies).
+Flags change the metadata with one `PATCH`. You can do both in one call.
+
+- `--expires never` clears the expiry (sends `expires_at: null`); `--max-downloads none` clears
+  the download limit.
+- `--comments`, `--no-comments` and `--locked` (visible but closed) set comments.
+- `--listed` / `--unlisted` only switch the public index listing; visibility is `--visibility`.
+- `--visibility password` without `--password` generates a password and prints it once on stderr,
+  exactly like `put`.
+- It prints the URL. Changing a public item to `unlisted` or `password` gives it a **new id**:
+  stderr says `new id: <new> (was <old>); the old address no longer works`, so send the new link.
+- `--json` prints `{id, url, download_url, previous_id?, visibility, version, expires_at, comments,
+  listed, title, warnings, password?}`.
+
+```sh
+share-launch update on-lighthouses paper-v2.md                  # new version; keep the file name if links were shared
+share-launch update on-lighthouses --title "On Lighthouses (rev. 2)" --expires never
+share-launch update q4-report --locked --max-downloads none
+share-launch update on-lighthouses --visibility password        # new id + generated password on stderr
+```
+
+### `ls`
+
+`share ls` prints one tab-separated line per item, newest first:
+
+```
+on-lighthouses  markdown  public    12 KB   48v/3d  On Lighthouses  https://share.aricummings.com/on-lighthouses
+```
+
+The columns are id, kind, visibility, size, views/downloads (`48v/3d`: 48 views, 3 downloads;
+views exclude bots and non-browser clients such as `curl`, once per visitor per day), title and
+URL. Unlisted and password items are included. When there are more results than `--limit`
+(default 20), a last line says `(20 of N)`. `--json` prints the raw `{items, total}`. Exit codes: `0` ok, `1` API or network error, `2` usage or
 config error, `3` blocked by the secret guard.
 
 Examples:
@@ -256,6 +358,7 @@ Examples:
 share-launch put paper.md --title "On Lighthouses"
 share-launch put build/site --title "Demo" --visibility unlisted --expires 7d
 share-launch put report.pdf --visibility password --json     # JSON includes "password"
+share-launch update on-lighthouses paper-v2.md
 share-launch ls lighthouse
 share-launch get on-lighthouses
 share-launch comments on-lighthouses
