@@ -2,8 +2,10 @@
 // Remembers in-progress tus uploads on disk so a killed `share put` / `share update` (or MCP call)
 // resumes where the server left off when the same command runs again. One small JSON file:
 // $XDG_STATE_HOME/share/uploads.json, else ~/.local/state/share/uploads.json (dir 700, file 600).
-// Entries are keyed by SHARE_URL + absolute path + size + mtime and hold only the upload URL and
-// its expiry. The token is never written here.
+// Entries are keyed by SHARE_URL + absolute path + size + mtime + ctime + inode and hold only the
+// upload URL and its expiry. ctime and inode catch a same-size rewrite that keeps the mtime (cp -p,
+// rsync -a), which would otherwise resume and splice old and new bytes. Entries written before
+// ctime/inode were in the key simply never match (fresh upload). The token is never written here.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -16,6 +18,8 @@ export interface UploadEntry {
   path: string;
   size: number;
   mtime_ms: number;
+  ctime_ms?: number;
+  ino?: number;
   /** Absolute tus upload URL. */
   upload_url: string;
   /** Epoch ms after which the server has dropped the upload. */
@@ -40,8 +44,18 @@ export function stateFile(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(stateDir(env), "uploads.json");
 }
 
-export function uploadKey(shareUrl: string, absPath: string, size: number, mtimeMs: number): string {
-  return crypto.createHash("sha256").update(JSON.stringify([shareUrl.replace(/\/+$/, ""), absPath, size, Math.trunc(mtimeMs)])).digest("hex");
+export interface FileId {
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  ino: number;
+}
+
+export function uploadKey(shareUrl: string, absPath: string, st: FileId): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify([shareUrl.replace(/\/+$/, ""), absPath, st.size, Math.trunc(st.mtimeMs), st.ctimeMs, st.ino]))
+    .digest("hex");
 }
 
 export class UploadState {

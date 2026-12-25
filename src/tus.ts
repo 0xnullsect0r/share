@@ -91,7 +91,7 @@ export async function tusUploadResumable(client: ShareClient, absPathIn: string,
   const total = st.size;
   const filename = opts.filename ?? path.basename(absPath);
   const state = stateOf(opts);
-  const key = uploadKey(client.baseUrl, absPath, total, st.mtimeMs);
+  const key = uploadKey(client.baseUrl, absPath, st);
 
   let failures = 0;
   const backoff = async (what: string, err: unknown) => {
@@ -153,7 +153,7 @@ export async function tusUploadResumable(client: ShareClient, absPathIn: string,
       const expiresAt = Number.isFinite(exp) ? exp : Date.now() + DEFAULT_UPLOAD_TTL_MS;
       if (state) {
         safely(
-          () => state.set(key, { share_url: client.baseUrl, path: absPath, size: total, mtime_ms: Math.trunc(st.mtimeMs), upload_url: location, expires_at: expiresAt }),
+          () => state.set(key, { share_url: client.baseUrl, path: absPath, size: total, mtime_ms: Math.trunc(st.mtimeMs), ctime_ms: st.ctimeMs, ino: st.ino, upload_url: location, expires_at: expiresAt }),
           log,
         );
       }

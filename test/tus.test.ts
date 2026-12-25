@@ -213,6 +213,42 @@ test("a changed file (new mtime) does not reuse the saved upload", async () => {
   assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 1);
 });
 
+test("a same-size rewrite with the mtime preserved (cp -p, rsync -a) does not resume the old upload", async () => {
+  const f = await write(dir, "rewrite.bin", data);
+  const t = 1_700_000_000; // whole seconds: the preserved mtime is exactly the same
+  await fs.utimes(f, t, t);
+  let seen = 0;
+  fake.onPatch = () => {
+    if (++seen === 2) fake.faults.patchStatuses = [413]; // two chunks of the old bytes are on the server
+  };
+  await assert.rejects(tusUpload(client, f, fast));
+  fake.onPatch = undefined;
+  await new Promise((r) => setTimeout(r, 20));
+  const next = bytes(data.length, 99);
+  await fs.writeFile(f, next);
+  await fs.utimes(f, t, t);
+  assert.equal((await fs.stat(f)).mtimeMs, t * 1000);
+  fake.requests = [];
+  const r = await tusUploadResumable(client, f, { ...fast, notice: () => {} });
+  assert.equal(r.resumedAt, 0);
+  assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 0);
+  assert.equal(fake.uploads.get(r.id)!.sha256, sha(next), "no splice of old and new bytes");
+  forgetUpload(r.key);
+});
+
+test("state entries from before ctime/inode were part of the key are ignored (fresh upload)", async () => {
+  const f = await write(dir, "legacy.bin", data);
+  const s = await fs.stat(f);
+  const legacyKey = crypto.createHash("sha256").update(JSON.stringify([fake.url, f, data.length, Math.trunc(s.mtimeMs)])).digest("hex");
+  new UploadState().set(legacyKey, { share_url: fake.url, path: f, size: data.length, mtime_ms: Math.trunc(s.mtimeMs), upload_url: `${fake.url}/api/v1/uploads/${"0".repeat(32)}`, expires_at: Date.now() + 60_000 } as any);
+  fake.requests = [];
+  const r = await tusUploadResumable(client, f, fast);
+  assert.equal(r.resumedAt, 0);
+  assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 0);
+  assert.equal(fake.uploads.get(r.id)!.sha256, sha(data));
+  forgetUpload(r.key);
+});
+
 test("expired entries are pruned whenever the state file is read; tus DELETE forgets the entry", async () => {
   const st = new UploadState();
   const base = { share_url: fake.url, path: file, size: 1, mtime_ms: 1 };
@@ -226,7 +262,7 @@ test("expired entries are pruned whenever the state file is read; tus DELETE for
   await assert.rejects(tusUpload(client, file, fast));
   const [e] = Object.values(st.entries());
   const st2 = await fs.stat(file);
-  assert.ok(st.get(uploadKey(fake.url, file, data.length, st2.mtimeMs)));
+  assert.ok(st.get(uploadKey(fake.url, file, st2)));
   await tusDelete(client, e.upload_url);
   assert.deepEqual(st.entries(), {});
   assert.equal(fake.uploads.has(e.upload_url.split("/").pop()!), false);

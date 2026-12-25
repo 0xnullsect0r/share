@@ -37224,8 +37224,8 @@ function stateDir(env = process.env) {
 function stateFile(env = process.env) {
   return path3.join(stateDir(env), "uploads.json");
 }
-function uploadKey(shareUrl, absPath, size, mtimeMs) {
-  return crypto2.createHash("sha256").update(JSON.stringify([shareUrl.replace(/\/+$/, ""), absPath, size, Math.trunc(mtimeMs)])).digest("hex");
+function uploadKey(shareUrl, absPath, st) {
+  return crypto2.createHash("sha256").update(JSON.stringify([shareUrl.replace(/\/+$/, ""), absPath, st.size, Math.trunc(st.mtimeMs), st.ctimeMs, st.ino])).digest("hex");
 }
 var UploadState = class {
   file;
@@ -37336,7 +37336,7 @@ async function tusUploadResumable(client, absPathIn, opts = {}) {
   const total = st.size;
   const filename = opts.filename ?? path4.basename(absPath);
   const state = stateOf(opts);
-  const key = uploadKey(client.baseUrl, absPath, total, st.mtimeMs);
+  const key = uploadKey(client.baseUrl, absPath, st);
   let failures = 0;
   const backoff = async (what, err) => {
     failures++;
@@ -37392,7 +37392,7 @@ async function tusUploadResumable(client, absPathIn, opts = {}) {
       const expiresAt = Number.isFinite(exp) ? exp : Date.now() + DEFAULT_UPLOAD_TTL_MS;
       if (state) {
         safely(
-          () => state.set(key, { share_url: client.baseUrl, path: absPath, size: total, mtime_ms: Math.trunc(st.mtimeMs), upload_url: location, expires_at: expiresAt }),
+          () => state.set(key, { share_url: client.baseUrl, path: absPath, size: total, mtime_ms: Math.trunc(st.mtimeMs), ctime_ms: st.ctimeMs, ino: st.ino, upload_url: location, expires_at: expiresAt }),
           log
         );
       }

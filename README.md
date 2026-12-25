@@ -166,12 +166,13 @@ and never prints the value.
   host, or 8 failures in a row), **run the same command again**. The client remembers each
   in-progress tus upload in `$XDG_STATE_HOME/share/uploads.json` (else
   `~/.local/state/share/uploads.json`; directory mode 700, file mode 600), keyed by `SHARE_URL`,
-  the file's absolute path, size and mtime. Each entry holds only the upload URL and its expiry,
+  the file's absolute path, size, mtime, ctime and inode. Each entry holds only the upload URL and its expiry,
   never the token. On the next upload of the same unchanged file it asks the server for the
   upload's offset and continues from there, printing
   `resuming upload of <name> at <offset> of <size> bytes` on stderr. If the server no longer has
   the upload (expired after 24 h, 404/410) or its length differs, the entry is dropped and a new
-  upload starts. Editing the file (new size or mtime) also starts a new upload. Entries are removed
+  upload starts. Changing the file in any way (including a same-size rewrite that keeps the mtime,
+  as `cp -p` or `rsync -a` do) also starts a new upload. Entries are removed
   once the item or version is created, and expired ones are pruned whenever the file is read. This
   works the same for `share put`/`share update` and the MCP `share_publish`/`share_update`.
 - **Visibility:** `public` (default) gets a readable slug (`/my-paper`, from `slug` or the title).
