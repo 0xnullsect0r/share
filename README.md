@@ -94,7 +94,9 @@ pass-cli run --env-file share.env -- share-launch put ~/paper.md --title "My Pap
 ```
 
 `pass-cli run` resolves the reference and starts `share-launch` with `SHARE_TOKEN` set, so the
-launcher skips its own vault read. Use the same prefix for every command, including `mcp`
+launcher skips its own vault read. (Only that vault read needs `pass-cli` on `PATH`: when
+`share-launch` runs without `SHARE_TOKEN`, it calls `pass-cli item view` itself. Inside
+`pass-cli run` that doesn't matter, because `SHARE_TOKEN` is already set.) Use the same prefix for every command, including `mcp`
 (`"command": "pass-cli", "args": ["run", "--env-file", "/path/to/share.env", "--", "share-launch", "mcp"]`).
 
 The launcher finds `share.mjs` at `../dist/share.mjs` relative to its real path, or in its own
@@ -160,6 +162,18 @@ and never prints the value.
   50 MB chunks streamed from disk. After a failure the client backs off (1 s, 2 s, 4 s… up to
   30 s, 8 tries in a row), asks the server for its `Upload-Offset`, and resumes from there. Files
   are never loaded into memory whole: a 300 MB upload peaks at about 110 MB RSS in the test.
+- **Resume after a kill:** if the process dies mid-upload (kill -9, a closed terminal, a crashed MCP
+  host, or 8 failures in a row), **run the same command again**. The client remembers each
+  in-progress tus upload in `$XDG_STATE_HOME/share/uploads.json` (else
+  `~/.local/state/share/uploads.json`; directory mode 700, file mode 600), keyed by `SHARE_URL`,
+  the file's absolute path, size and mtime. Each entry holds only the upload URL and its expiry,
+  never the token. On the next upload of the same unchanged file it asks the server for the
+  upload's offset and continues from there, printing
+  `resuming upload of <name> at <offset> of <size> bytes` on stderr. If the server no longer has
+  the upload (expired after 24 h, 404/410) or its length differs, the entry is dropped and a new
+  upload starts. Editing the file (new size or mtime) also starts a new upload. Entries are removed
+  once the item or version is created, and expired ones are pruned whenever the file is read. This
+  works the same for `share put`/`share update` and the MCP `share_publish`/`share_update`.
 - **Visibility:** `public` (default) gets a readable slug (`/my-paper`, from `slug` or the title).
   `unlisted` gets a random 12-character id and `noindex`, and is never shown on the public index
   (it still appears in your own `share ls`). `password` gets a random
@@ -433,7 +447,7 @@ It's a guard against accidents, not a scanner for adversarial input.
 | `HTTP 413 …` / quota errors | Over the per-file (10 GB) or total (60 GB) quota. Check with `share-launch token check` |
 | `Secret guard blocked …` | Remove the secret. Override only for a confirmed false positive |
 | `two files would both be published as "x"` | Two inputs share a basename. Put them in one directory and publish that |
-| Upload keeps retrying | Network trouble. tus resumes from the server's offset; after 8 failures in a row it stops. Run the same command again (it starts a new upload) |
+| Upload keeps retrying | Network trouble. tus resumes from the server's offset; after 8 failures in a row it stops. Run the same command again: it resumes the same upload from the server's offset (see "Resume after a kill") |
 | `cannot find share.mjs` | Keep `share.mjs` at `../dist/share.mjs` from the launcher or next to it, or set `SHARE_MJS` |
 | MCP server shows no tools | Run `share-launch mcp` by hand: it should sit silently waiting on stdin. Errors go to stderr |
 | Wrong server | `SHARE_URL=http://localhost:8184 share-launch token check` targets a local stack |
@@ -451,13 +465,15 @@ SHARE_E2E_URL=http://localhost:8184 SHARE_E2E_TOKEN=… npm run test:e2e   # aga
 ```
 
 - `src/` has the CLI (`cli.ts`), the MCP tools (`mcp.ts`), publish and update logic
-  (`publish.ts`), the tus client (`tus.ts`), the multipart builder (`multipart.ts`), the bundle
-  walk (`bundle.ts`), the secret guard (`secret-guard.ts`), expiry parsing (`expires.ts`) and the
-  HTTP layer (`http.ts`, plain `node:http`, streamed bodies).
+  (`publish.ts`), the tus client (`tus.ts`) and its resume state (`upload-state.ts`), the
+  multipart builder (`multipart.ts`), the bundle walk (`bundle.ts`), the secret guard
+  (`secret-guard.ts`), expiry parsing (`expires.ts`) and the HTTP layer (`http.ts`, plain
+  `node:http`, streamed bodies).
 - `test/fake-share.ts` is an in-process fake of the token API (docs/share.md, "Token API") that
-  checks request shapes and can kill tus PATCHes mid-stream. `test/dist.test.ts` runs the built
-  bundle from an empty directory to prove it's self-contained. `test/e2e.test.ts` is skipped
-  unless `SHARE_E2E_URL` and `SHARE_E2E_TOKEN` are set.
+  checks request shapes and can kill tus PATCHes mid-stream. `test/tus.test.ts` SIGKILLs a child
+  uploader (`test/tus-child.ts`) mid-upload and checks the next run resumes. `test/dist.test.ts`
+  runs the built bundle from an empty directory to prove it's self-contained. `test/e2e.test.ts`
+  is skipped unless `SHARE_E2E_URL` and `SHARE_E2E_TOKEN` are set.
 - Commit `dist/` with source changes, because the VM install is just a copy.
 
 The HTTP contract is pinned in `aricummings.com/docs/share.md` ("Token API").

@@ -10,6 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ShareClient } from "../src/api.ts";
 import { createServer } from "../src/mcp.ts";
+import { UploadState } from "../src/upload-state.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/publish.ts";
 import { FakeShare, TOKEN } from "./fake-share.ts";
 import { bytes, FAKE, tmpdir, write } from "./helpers.ts";
@@ -149,6 +150,45 @@ test("share_publish resumes a tus upload after the connection dies", async () =>
   assert.equal(r.isError, false, r.text);
   assert.equal(r.json.sha256, sha(big));
   assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 1);
+});
+
+test("share_publish and share_update resume an upload a killed earlier call left behind", async () => {
+  const patchBytes = () => fake.reqs("PATCH", "/api/v1/uploads/").reduce((a, r) => a + r.bodyBytes, 0);
+  const dieAfter = (n: number) => {
+    let seen = 0;
+    fake.onPatch = () => {
+      if (++seen === n) (fake.faults.patchStatuses = [413]), (fake.onPatch = undefined);
+    };
+  };
+  const notices: string[] = [];
+  const write2 = process.stderr.write;
+  process.stderr.write = ((s: string) => (notices.push(String(s)), true)) as any;
+  try {
+    const big = bytes(40 * KB, 77);
+    const p = await write(dir, "mcp-resume/r.bin", big);
+    dieAfter(1);
+    assert.equal((await call("share_publish", { path: p, visibility: "unlisted" })).isError, true);
+    fake.requests = [];
+    const r = await call("share_publish", { path: p, visibility: "unlisted" });
+    assert.equal(r.isError, false, r.text);
+    assert.equal(r.json.sha256, sha(big));
+    assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 0);
+    assert.equal(patchBytes(), 24 * KB);
+
+    const v2 = bytes(40 * KB, 78);
+    const p2 = await write(dir, "mcp-resume2/r.bin", v2);
+    dieAfter(2);
+    assert.equal((await call("share_update", { id: r.json.id, path: p2 })).isError, true);
+    fake.requests = [];
+    const u = await call("share_update", { id: r.json.id, path: p2 });
+    assert.equal(u.isError, false, u.text);
+    assert.equal(patchBytes(), 8 * KB);
+    assert.equal(fake.items.get(r.json.id)!.files[0].sha256, sha(v2));
+  } finally {
+    process.stderr.write = write2;
+  }
+  assert.deepEqual(notices, [`resuming upload of r.bin at ${16 * KB} of ${40 * KB} bytes\n`, `resuming upload of r.bin at ${32 * KB} of ${40 * KB} bytes\n`]);
+  assert.deepEqual(new UploadState().entries(), {});
 });
 
 test("secret guard blocks a fake ANTHROPIC_API_KEY before anything is sent; override works", async () => {

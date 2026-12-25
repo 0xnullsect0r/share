@@ -2,6 +2,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import fsSync from "node:fs";
+
+// Keep tus resume state (src/upload-state.ts) out of the real ~/.local/state while testing; child
+// processes inherit this through process.env.
+process.env.XDG_STATE_HOME = fsSync.mkdtempSync(path.join(os.tmpdir(), "share-test-state-"));
 
 export async function tmpdir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "share-test-"));

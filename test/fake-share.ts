@@ -116,6 +116,10 @@ export class FakeShare {
   aliases: any[] = [];
   faults: Faults = { killPatchAfterBytes: [], patchStatuses: [], createStatuses: [] };
   patchCount = 0;
+  /** Called after each PATCH has been stored, before the response goes out. */
+  onPatch?: (up: { id: string; offset: number; length: number }, count: number) => void;
+  /** Upload ids that answer 410 Gone (as if expired). */
+  gone = new Set<string>();
   private nextComment = 1;
   private nextAlias = 1;
 
@@ -258,6 +262,7 @@ export class FakeShare {
     }
     const um = /^\/api\/v1\/uploads\/([0-9a-f]{32})$/.exec(p);
     if (um) {
+      if (this.gone.has(um[1])) return req.resume(), this.send(res, 410, { error: "upload expired", code: "gone" });
       const up = this.uploads.get(um[1]);
       if (!up) return req.resume(), this.send(res, 404, { error: "no upload", code: "not_found" });
       if (req.method === "HEAD") {
@@ -291,6 +296,7 @@ export class FakeShare {
         }
         rec.bodyBytes = got;
         if (up.offset === up.length) up.sha256 = up.hash.digest("hex");
+        this.onPatch?.(up, this.patchCount);
         return this.send(res, 204, undefined, { "Upload-Offset": String(up.offset), "Tus-Resumable": "1.0.0" });
       }
     }

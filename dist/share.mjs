@@ -3266,8 +3266,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path5) {
-      let input2 = path5;
+    function removeDotSegments(path6) {
+      let input2 = path6;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3341,11 +3341,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path5) {
-      if (path5 === "" || path5[0] === "/") {
-        return removeDotSegments(path5);
+    function removeDotSegmentsRelative(path6) {
+      if (path6 === "" || path6[0] === "/") {
+        return removeDotSegments(path6);
       }
-      const segments = path5.split("/");
+      const segments = path6.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3708,8 +3708,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7246,12 +7246,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs6, exportName) {
+    function addFormats(ajv, list, fs7, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs6[f]);
+        ajv.addFormat(f, fs7[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7867,8 +7867,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path5, errorMaps, issueData } = params;
-  const fullPath = [...path5, ...issueData.path || []];
+  const { data, path: path6, errorMaps, issueData } = params;
+  const fullPath = [...path6, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7983,11 +7983,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path5, key) {
+  constructor(parent, value, path6, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path5;
+    this._path = path6;
     this._key = key;
   }
   get path() {
@@ -11942,10 +11942,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12285,11 +12285,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -12751,16 +12751,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12799,17 +12799,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12848,8 +12848,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path5) {
+  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path6) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28400,11 +28400,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path5) {
-  if (path5.length === 0) {
+function getDotPath(path6) {
+  if (path6.length === 0) {
     return "object root";
   }
-  return path5.reduce((acc, seg, index) => {
+  return path6.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30631,13 +30631,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path5 = ref.slice(1).split("/").filter(Boolean);
-  if (path5.length === 0) {
+  const path6 = ref.slice(1).split("/").filter(Boolean);
+  if (path6.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path5[0] === defsKey) {
-    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
+  if (path6[0] === defsKey) {
+    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -36938,10 +36938,10 @@ var StdioServerTransport = class {
 };
 
 // src/publish.ts
-import crypto2 from "node:crypto";
-import fs5 from "node:fs/promises";
-import os from "node:os";
-import path4 from "node:path";
+import crypto3 from "node:crypto";
+import fs6 from "node:fs/promises";
+import os2 from "node:os";
+import path5 from "node:path";
 
 // src/bundle.ts
 import fs2 from "node:fs/promises";
@@ -37207,8 +37207,102 @@ Content-Type: ${mimeFor(f.relPath)}\r
 }
 
 // src/tus.ts
+import fs5 from "node:fs";
+import path4 from "node:path";
+
+// src/upload-state.ts
+import crypto2 from "node:crypto";
 import fs4 from "node:fs";
+import os from "node:os";
 import path3 from "node:path";
+var DEFAULT_UPLOAD_TTL_MS = 24 * 3600 * 1e3;
+function stateDir(env = process.env) {
+  const xdg = env.XDG_STATE_HOME;
+  if (xdg && path3.isAbsolute(xdg)) return path3.join(xdg, "share");
+  return path3.join(env.HOME || os.homedir(), ".local", "state", "share");
+}
+function stateFile(env = process.env) {
+  return path3.join(stateDir(env), "uploads.json");
+}
+function uploadKey(shareUrl, absPath, size, mtimeMs) {
+  return crypto2.createHash("sha256").update(JSON.stringify([shareUrl.replace(/\/+$/, ""), absPath, size, Math.trunc(mtimeMs)])).digest("hex");
+}
+var UploadState = class {
+  file;
+  constructor(file2 = stateFile()) {
+    this.file = file2;
+  }
+  /** Reads the file, dropping entries past their expiry (and rewriting the file if any were dropped). */
+  read(now = Date.now()) {
+    let st = { version: 1, uploads: {} };
+    try {
+      const j = JSON.parse(fs4.readFileSync(this.file, "utf8"));
+      if (j && typeof j === "object" && j.uploads && typeof j.uploads === "object") st = { version: 1, uploads: j.uploads };
+    } catch {
+      return st;
+    }
+    let pruned = false;
+    for (const [k, e] of Object.entries(st.uploads)) {
+      if (!e || typeof e.upload_url !== "string" || typeof e.expires_at !== "number" || e.expires_at <= now) {
+        delete st.uploads[k];
+        pruned = true;
+      }
+    }
+    if (pruned) this.write(st);
+    return st;
+  }
+  write(st) {
+    const dir = path3.dirname(this.file);
+    fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+    try {
+      fs4.chmodSync(dir, 448);
+    } catch {
+    }
+    const tmp = `${this.file}.${process.pid}.${crypto2.randomBytes(4).toString("hex")}.tmp`;
+    fs4.writeFileSync(tmp, JSON.stringify(st, null, 2) + "\n", { mode: 384 });
+    fs4.chmodSync(tmp, 384);
+    fs4.renameSync(tmp, this.file);
+  }
+  get(key) {
+    return this.read().uploads[key];
+  }
+  set(key, entry) {
+    const st = this.read();
+    st.uploads[key] = entry;
+    this.write(st);
+  }
+  delete(key) {
+    const st = this.read();
+    if (!(key in st.uploads)) return;
+    delete st.uploads[key];
+    this.write(st);
+  }
+  /** Drops every entry for this upload URL (after a tus DELETE). */
+  deleteUrl(uploadUrl) {
+    const st = this.read();
+    let changed = false;
+    for (const [k, e] of Object.entries(st.uploads)) {
+      if (e.upload_url === uploadUrl) {
+        delete st.uploads[k];
+        changed = true;
+      }
+    }
+    if (changed) this.write(st);
+  }
+  entries() {
+    return this.read().uploads;
+  }
+};
+function safely(fn, log) {
+  try {
+    return fn();
+  } catch (err) {
+    log?.(`upload state: ${err instanceof Error ? err.message : String(err)}`);
+    return void 0;
+  }
+}
+
+// src/tus.ts
 var DEFAULT_CHUNK = 50 * 1024 * 1024;
 var TUS = { "Tus-Resumable": "1.0.0" };
 function sleep(ms) {
@@ -37219,15 +37313,30 @@ function retryable(err) {
   if (err instanceof ShareError) return err.status >= 500 || err.status === 408 || err.status === 429 || err.status === 409;
   return false;
 }
-async function tusUpload(client, absPath, opts = {}) {
+function defaultNotice(msg) {
+  process.stderr.write(msg + "\n");
+}
+function stateOf(opts) {
+  if (opts.state === null) return null;
+  return opts.state ?? new UploadState();
+}
+function forgetUpload(key, state = new UploadState(), log) {
+  if (state) safely(() => state.delete(key), log);
+}
+async function tusUploadResumable(client, absPathIn, opts = {}) {
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK;
   const maxRetries = opts.maxRetries ?? 8;
   const base = opts.baseDelayMs ?? 1e3;
   const maxDelay = opts.maxDelayMs ?? 3e4;
   const log = opts.log ?? (() => {
   });
-  const total = (await fs4.promises.stat(absPath)).size;
-  const filename = opts.filename ?? path3.basename(absPath);
+  const notice = opts.notice ?? defaultNotice;
+  const absPath = path4.resolve(absPathIn);
+  const st = await fs5.promises.stat(absPath);
+  const total = st.size;
+  const filename = opts.filename ?? path4.basename(absPath);
+  const state = stateOf(opts);
+  const key = uploadKey(client.baseUrl, absPath, total, st.mtimeMs);
   let failures = 0;
   const backoff = async (what, err) => {
     failures++;
@@ -37237,7 +37346,36 @@ async function tusUpload(client, absPath, opts = {}) {
     await sleep(delay);
   };
   let location = "";
-  for (; ; ) {
+  let offset = 0;
+  const saved = state ? safely(() => state.get(key), log) : void 0;
+  if (saved) {
+    for (; ; ) {
+      try {
+        const h = await client.raw("HEAD", saved.upload_url, { headers: { ...TUS } });
+        if (h.status === 404 || h.status === 410) {
+          log(`tus: saved upload for ${filename} is gone on the server (${h.status}); starting a new upload`);
+          break;
+        }
+        if (h.status !== 200 && h.status !== 204) throw toShareError(h, "HEAD", "/api/v1/uploads/<id>");
+        const o = Number(h.headers["upload-offset"]);
+        const len = Number(h.headers["upload-length"]);
+        if (h.headers["upload-offset"] === void 0 || !Number.isInteger(o) || o < 0 || len !== total || o > total) {
+          log(`tus: saved upload for ${filename} does not match the file (offset ${h.headers["upload-offset"]}, length ${h.headers["upload-length"]}); starting a new upload`);
+          break;
+        }
+        location = saved.upload_url;
+        offset = o;
+        notice(`resuming upload of ${filename} at ${offset} of ${total} bytes`);
+        break;
+      } catch (err) {
+        await backoff("resume HEAD", err);
+      }
+    }
+    if (!location) safely(() => state.delete(key), log);
+    failures = 0;
+  }
+  const resumedAt = offset;
+  while (!location) {
     try {
       const res = await client.raw("POST", "/api/v1/uploads", {
         headers: {
@@ -37250,14 +37388,20 @@ async function tusUpload(client, absPath, opts = {}) {
       const loc = res.headers.location;
       if (!loc) throw new ShareError("tus creation returned no Location", "bad_response", res.status);
       location = client.resolve(loc);
-      break;
+      const exp = Date.parse(String(res.headers["upload-expires"] ?? ""));
+      const expiresAt = Number.isFinite(exp) ? exp : Date.now() + DEFAULT_UPLOAD_TTL_MS;
+      if (state) {
+        safely(
+          () => state.set(key, { share_url: client.baseUrl, path: absPath, size: total, mtime_ms: Math.trunc(st.mtimeMs), upload_url: location, expires_at: expiresAt }),
+          log
+        );
+      }
     } catch (err) {
       await backoff("create", err);
     }
   }
   const id = new URL(location).pathname.split("/").filter(Boolean).pop() ?? "";
   failures = 0;
-  let offset = 0;
   let needHead = false;
   while (offset < total) {
     try {
@@ -37276,7 +37420,7 @@ async function tusUpload(client, absPath, opts = {}) {
       const start = offset;
       const res = await client.raw("PATCH", location, {
         headers: { ...TUS, "Upload-Offset": String(start), "Content-Type": "application/offset+octet-stream" },
-        body: { length: len, stream: () => fs4.createReadStream(absPath, { start, end: end - 1 }) },
+        body: { length: len, stream: () => fs5.createReadStream(absPath, { start, end: end - 1 }) },
         timeoutMs: 3e5
       });
       if (res.status !== 204 && res.status !== 200) throw toShareError(res, "PATCH", "/api/v1/uploads/<id>");
@@ -37293,7 +37437,7 @@ async function tusUpload(client, absPath, opts = {}) {
       await backoff(`chunk at ${offset}`, err);
     }
   }
-  return id;
+  return { id, location, key, resumedAt };
 }
 
 // src/publish.ts
@@ -37312,7 +37456,7 @@ async function prepareSource(input2, paper2, limits) {
   if (given > 1) throw usage("give only one of: path, paths, or content + filename");
   let tmpDir = null;
   const cleanup = async () => {
-    if (tmpDir) await fs5.rm(tmpDir, { recursive: true, force: true });
+    if (tmpDir) await fs6.rm(tmpDir, { recursive: true, force: true });
   };
   try {
     let inputs;
@@ -37326,22 +37470,22 @@ async function prepareSource(input2, paper2, limits) {
       if (!paper2?.cover_path && !big) {
         return { source: { type: "content", content: input2.content, filename, warnings: [] }, cleanup };
       }
-      tmpDir = await fs5.mkdtemp(path4.join(os.tmpdir(), "share-"));
-      await fs5.writeFile(path4.join(tmpDir, filename), input2.content);
-      inputs = [path4.join(tmpDir, filename)];
+      tmpDir = await fs6.mkdtemp(path5.join(os2.tmpdir(), "share-"));
+      await fs6.writeFile(path5.join(tmpDir, filename), input2.content);
+      inputs = [path5.join(tmpDir, filename)];
     } else {
       inputs = input2.path ? [input2.path] : input2.paths;
     }
     const c = await collectFiles(inputs);
     const src = { type: "files", files: c.files, bundle: c.bundle, warnings: c.warnings };
     if (paper2?.cover_path) {
-      const coverAbs = path4.resolve(paper2.cover_path.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"));
-      const st = await fs5.stat(coverAbs).catch(() => null);
+      const coverAbs = path5.resolve(paper2.cover_path.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"));
+      const st = await fs6.stat(coverAbs).catch(() => null);
       if (!st?.isFile()) throw usage(`cover_path not found: ${paper2.cover_path}`, "not_found");
       const existing = src.files.find((f) => f.absPath === coverAbs);
       if (existing) src.cover = existing.relPath;
       else {
-        const rel = path4.basename(coverAbs);
+        const rel = path5.basename(coverAbs);
         if (src.files.some((f) => f.relPath === rel)) throw usage(`cover file name "${rel}" clashes with a published file`, "duplicate_path");
         if (!src.bundle) src.primary = src.files[0].relPath;
         src.files.push({ absPath: coverAbs, relPath: rel, size: st.size });
@@ -37371,7 +37515,7 @@ Remove the secret, or only if you are sure it is not one, retry with allow_secre
 }
 function generatePassword() {
   const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const bytes = crypto2.randomBytes(18);
+  const bytes = crypto3.randomBytes(18);
   let s = "";
   for (const b of bytes) s += alphabet[b % alphabet.length];
   return s;
@@ -37409,13 +37553,17 @@ async function sendFiles(client, files, meta3, limits, versionOf) {
     return { created: await client.createItemMultipart(mp) };
   }
   const uploads = [];
+  const keys = [];
+  const state = limits.tus.state === null ? null : limits.tus.state ?? new UploadState();
   for (const f of files) {
-    const id = await tusUpload(client, f.absPath, { ...limits.tus, filename: f.relPath });
-    uploads.push({ id, path: f.relPath });
+    const r = await tusUploadResumable(client, f.absPath, { ...limits.tus, state, filename: f.relPath });
+    uploads.push({ id: r.id, path: f.relPath });
+    keys.push(r.key);
   }
   const body = { ...meta3, uploads };
-  if (versionOf) return { item: await client.addVersionJson(versionOf, body) };
-  return { created: await client.createItemJson(body) };
+  const out = versionOf ? { item: await client.addVersionJson(versionOf, body) } : { created: await client.createItemJson(body) };
+  for (const k of keys) forgetUpload(k, state, limits.tus.log);
+  return out;
 }
 async function publish(client, input2, limits = DEFAULT_LIMITS) {
   const vis = resolveVisibility(input2.visibility, input2.password);
@@ -37695,6 +37843,10 @@ async function runStdio(getClient) {
 }
 
 // src/cli.ts
+function limitsFor(io) {
+  const l = io.limits ?? DEFAULT_LIMITS;
+  return { ...l, tus: { notice: (m) => io.err(m + "\n"), ...l.tus } };
+}
 var HELP = `share ${VERSION}: publish files to Share (share.aricummings.com)
 
 Usage:
@@ -37940,7 +38092,7 @@ async function cmdPut(rest, io, client) {
       listed: v.listed ? true : void 0,
       allow_secret_risk: Boolean(v["allow-secret-risk"])
     },
-    io.limits ?? DEFAULT_LIMITS
+    limitsFor(io)
   );
   const aliases = [];
   if (v.alias || v["alias-prefix"]) {
@@ -38022,7 +38174,7 @@ async function cmdUpdate(rest, io, client) {
   if (paths.length === 1) input2.path = paths[0];
   else if (paths.length > 1) input2.paths = paths;
   const id = itemIdFrom(rawId);
-  const res = await update(client(), id, input2, io.limits ?? DEFAULT_LIMITS);
+  const res = await update(client(), id, input2, limitsFor(io));
   if (v.json) {
     json2(io, res);
     return 0;

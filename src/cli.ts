@@ -17,6 +17,12 @@ export interface Io {
   limits?: Limits;
 }
 
+/** Upload limits, with tus notices ("resuming upload of ...") going to the CLI's stderr. */
+function limitsFor(io: Io): Limits {
+  const l = io.limits ?? DEFAULT_LIMITS;
+  return { ...l, tus: { notice: (m: string) => io.err(m + "\n"), ...l.tus } };
+}
+
 const HELP = `share ${VERSION}: publish files to Share (share.aricummings.com)
 
 Usage:
@@ -248,7 +254,7 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
       listed: v.listed ? true : undefined,
       allow_secret_risk: Boolean(v["allow-secret-risk"]),
     },
-    io.limits ?? DEFAULT_LIMITS,
+    limitsFor(io),
   );
 
   const aliases: unknown[] = [];
@@ -323,7 +329,7 @@ async function cmdUpdate(rest: string[], io: Io, client: () => ShareClient): Pro
   else if (paths.length > 1) input.paths = paths;
 
   const id = itemIdFrom(rawId);
-  const res = await update(client(), id, input, io.limits ?? DEFAULT_LIMITS);
+  const res = await update(client(), id, input, limitsFor(io));
   if (v.json) {
     json(io, res);
     return 0;

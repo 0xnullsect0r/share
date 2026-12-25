@@ -13,7 +13,8 @@ import { ShareError, usage } from "./errors.ts";
 import { parseExpires } from "./expires.ts";
 import { buildMultipart } from "./multipart.ts";
 import { formatFinding, guardFiles } from "./secret-guard.ts";
-import { DEFAULT_CHUNK, tusUpload, type TusOptions } from "./tus.ts";
+import { DEFAULT_CHUNK, forgetUpload, tusUploadResumable, type TusOptions } from "./tus.ts";
+import { UploadState } from "./upload-state.ts";
 
 export type Visibility = "public" | "unlisted" | "password";
 
@@ -230,13 +231,19 @@ async function sendFiles(
     return { created: await client.createItemMultipart(mp) };
   }
   const uploads: UploadRef[] = [];
+  const keys: string[] = [];
+  const state = limits.tus.state === null ? null : (limits.tus.state ?? new UploadState());
   for (const f of files) {
-    const id = await tusUpload(client, f.absPath, { ...limits.tus, filename: f.relPath });
-    uploads.push({ id, path: f.relPath });
+    const r = await tusUploadResumable(client, f.absPath, { ...limits.tus, state, filename: f.relPath });
+    uploads.push({ id: r.id, path: f.relPath });
+    keys.push(r.key);
   }
   const body = { ...meta, uploads };
-  if (versionOf) return { item: await client.addVersionJson(versionOf, body) };
-  return { created: await client.createItemJson(body) };
+  // Uploads stay remembered until the item (or version) exists, so a run killed before or during
+  // the POST resumes (or skips straight to the POST) when the same command runs again.
+  const out = versionOf ? { item: await client.addVersionJson(versionOf, body) } : { created: await client.createItemJson(body) };
+  for (const k of keys) forgetUpload(k, state, limits.tus.log);
+  return out;
 }
 
 export async function publish(client: ShareClient, input: PublishInput, limits: Limits = DEFAULT_LIMITS): Promise<PublishResult> {

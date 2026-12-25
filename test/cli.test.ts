@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { main } from "../src/cli.ts";
+import { UploadState } from "../src/upload-state.ts";
 import type { Limits } from "../src/publish.ts";
 import { FakeShare, TOKEN } from "./fake-share.ts";
 import { bytes, FAKE, tmpdir, write } from "./helpers.ts";
@@ -89,6 +91,45 @@ test("put of a large file uses tus", async () => {
   const r = await run("put", p);
   assert.equal(r.code, 0, r.err);
   assert.ok(fake.reqs("PATCH", "/api/v1/uploads/").length >= 3);
+});
+
+/** Make the next tus upload die (fatal 413) after `n` chunks, like a killed run: upload and state entry stay behind. */
+function dieAfterChunks(n: number) {
+  let seen = 0;
+  fake.onPatch = () => {
+    if (++seen === n) {
+      fake.faults.patchStatuses = [413];
+      fake.onPatch = undefined;
+    }
+  };
+}
+const patchBytes = () => fake.reqs("PATCH", "/api/v1/uploads/").reduce((a, r) => a + r.bodyBytes, 0);
+
+test("put and update: re-running after an interrupted upload resumes it, then forgets it", async () => {
+  const data = bytes(50 * KB, 21);
+  const p = await write(dir, "resume-cli/big.zip", data);
+  dieAfterChunks(2);
+  const first = await run("put", p, "--visibility", "unlisted");
+  assert.notEqual(first.code, 0);
+  assert.equal(Object.keys(new UploadState().entries()).length, 1);
+  fake.requests = [];
+  const r = await run("put", p, "--visibility", "unlisted", "--json");
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.err, new RegExp(`^resuming upload of big\\.zip at ${32 * KB} of ${50 * KB} bytes\n$`));
+  assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 0);
+  assert.equal(patchBytes(), 18 * KB);
+  assert.equal(JSON.parse(r.out).sha256, crypto.createHash("sha256").update(data).digest("hex"));
+  assert.deepEqual(new UploadState().entries(), {}, "entry removed once the item exists");
+
+  const v2 = await write(dir, "resume-cli2/big.zip", bytes(50 * KB, 22));
+  dieAfterChunks(1);
+  assert.notEqual((await run("update", JSON.parse(r.out).id, v2)).code, 0);
+  fake.requests = [];
+  const u = await run("update", JSON.parse(r.out).id, v2);
+  assert.equal(u.code, 0, u.err);
+  assert.match(u.err, new RegExp(`resuming upload of big\\.zip at ${16 * KB} of ${50 * KB} bytes`));
+  assert.equal(patchBytes(), 34 * KB);
+  assert.deepEqual(new UploadState().entries(), {});
 });
 
 test("update: flags PATCH the metadata; never/none clear; --locked and --unlisted", async () => {

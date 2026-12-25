@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { ShareClient } from "../src/api.ts";
-import { tusUpload } from "../src/tus.ts";
+import { forgetUpload, tusDelete, tusUpload, tusUploadResumable } from "../src/tus.ts";
+import { stateFile, uploadKey, UploadState } from "../src/upload-state.ts";
 import { FakeShare, TOKEN } from "./fake-share.ts";
 import { bytes, tmpdir, write } from "./helpers.ts";
 
@@ -25,7 +27,10 @@ before(async () => {
   file = await write(dir, "big.bin", data);
 });
 after(() => fake.stop());
-beforeEach(() => {
+beforeEach(async () => {
+  await fs.rm(stateFile(), { force: true });
+  fake.onPatch = undefined;
+  fake.gone.clear();
   fake.requests = [];
   fake.patchCount = 0;
   fake.faults = { killPatchAfterBytes: [], patchStatuses: [], createStatuses: [] };
@@ -99,4 +104,135 @@ test("default chunking is 50 MB (51 MB sparse file -> 2 PATCHes), streamed", asy
   const lens = fake.reqs("PATCH", "/api/v1/uploads/").map((r) => Number(r.headers["content-length"]));
   assert.deepEqual(lens, [50 * MB, MB]);
   assert.equal(fake.uploads.get(id)!.sha256, sha(Buffer.alloc(51 * MB)));
+});
+
+// ---- resume after the process is killed (state file) ----
+
+const patchBytes = () => fake.reqs("PATCH", "/api/v1/uploads/").reduce((a, r) => a + r.bodyBytes, 0);
+
+test("kill -9 mid-upload: the next run HEADs the saved URL and sends only the remaining bytes", async () => {
+  const chunk = 256 * 1024;
+  const child = spawn(process.execPath, [path.resolve(import.meta.dirname, "tus-child.ts"), fake.url, file, String(chunk)], {
+    env: { PATH: process.env.PATH ?? "", SHARE_TOKEN: TOKEN, XDG_STATE_HOME: process.env.XDG_STATE_HOME! },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let childOut = "";
+  child.stdout.on("data", (d) => (childOut += d));
+  child.stderr.on("data", (d) => (childOut += d));
+  fake.onPatch = (_up, n) => {
+    if (n === 5) child.kill("SIGKILL"); // before the 5th PATCH's response reaches the child
+  };
+  const exit = await new Promise<{ code: number | null; signal: string | null }>((r) => child.on("exit", (code, signal) => r({ code, signal })));
+  assert.equal(exit.signal, "SIGKILL", `child should be killed, got ${JSON.stringify(exit)}: ${childOut}`);
+  const created = fake.reqs("POST", "/api/v1/uploads");
+  assert.equal(created.length, 1);
+  // The state file: 0700 dir, 0600 file, one entry with the upload URL and expiry, no token.
+  const sf = stateFile();
+  assert.equal((await fs.stat(path.dirname(sf))).mode & 0o777, 0o700);
+  assert.equal((await fs.stat(sf)).mode & 0o777, 0o600);
+  const raw = await fs.readFile(sf, "utf8");
+  assert.ok(!raw.includes(TOKEN) && !/bearer/i.test(raw), "state file must not contain the token");
+  const entries = Object.values(JSON.parse(raw).uploads) as any[];
+  assert.equal(entries.length, 1);
+  const id = entries[0].upload_url.split("/").pop();
+  const offset = fake.uploads.get(id)!.offset;
+  assert.equal(offset, 5 * chunk);
+  assert.equal(entries[0].upload_url, `${fake.url}/api/v1/uploads/${id}`);
+  assert.equal(entries[0].path, file);
+  assert.equal(entries[0].size, data.length);
+  assert.ok(entries[0].expires_at > Date.now());
+
+  // Second run (a fresh "process": nothing in memory but the state file).
+  fake.requests = [];
+  fake.onPatch = undefined;
+  const notices: string[] = [];
+  const r = await tusUploadResumable(client, file, { chunkSize: chunk, baseDelayMs: 5, notice: (m) => notices.push(m) });
+  assert.equal(r.id, id);
+  assert.equal(r.resumedAt, offset);
+  assert.deepEqual(notices, [`resuming upload of big.bin at ${offset} of ${data.length} bytes`]);
+  assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 0, "no new upload created");
+  assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 1);
+  assert.equal(Number(fake.reqs("PATCH", "/api/v1/uploads/")[0].headers["upload-offset"]), offset);
+  assert.equal(patchBytes(), data.length - offset, "second run sends exactly size - offset bytes");
+  assert.equal(fake.uploads.get(id)!.sha256, sha(data));
+
+  // Still remembered until the item exists; forgetting empties the file.
+  assert.equal(Object.keys(new UploadState().entries()).length, 1);
+  forgetUpload(r.key);
+  assert.deepEqual(new UploadState().entries(), {});
+});
+
+test("a saved upload that is complete on the server is not re-sent", async () => {
+  const first = await tusUploadResumable(client, file, fast);
+  fake.requests = [];
+  const notices: string[] = [];
+  const again = await tusUploadResumable(client, file, { ...fast, notice: (m) => notices.push(m) });
+  assert.equal(again.id, first.id);
+  assert.equal(patchBytes(), 0);
+  assert.deepEqual(notices, [`resuming upload of big.bin at ${data.length} of ${data.length} bytes`]);
+});
+
+test("stale entries start fresh: upload gone (404), expired on the server (410), length mismatch", async () => {
+  const setup = async () => {
+    fake.faults.patchStatuses = [413]; // fatal: leaves the upload and its state entry behind
+    await assert.rejects(tusUpload(client, file, fast));
+    const e = Object.values(new UploadState().entries());
+    assert.equal(e.length, 1);
+    return e[0].upload_url.split("/").pop()!;
+  };
+  for (const kind of ["404", "410", "length"]) {
+    const oldId = await setup();
+    if (kind === "404") fake.uploads.delete(oldId);
+    if (kind === "410") fake.gone.add(oldId);
+    if (kind === "length") fake.uploads.get(oldId)!.length = data.length + 1;
+    fake.requests = [];
+    const notices: string[] = [];
+    const r = await tusUploadResumable(client, file, { ...fast, notice: (m) => notices.push(m) });
+    assert.notEqual(r.id, oldId, kind);
+    assert.equal(r.resumedAt, 0, kind);
+    assert.deepEqual(notices, [], kind);
+    assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 1, kind);
+    assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 1, kind);
+    assert.equal(patchBytes(), data.length, kind);
+    assert.equal(fake.uploads.get(r.id)!.sha256, sha(data), kind);
+    const e = Object.values(new UploadState().entries());
+    assert.equal(e.length, 1, kind);
+    assert.ok(e[0].upload_url.endsWith(r.id), `${kind}: the entry now points at the new upload`);
+    forgetUpload(r.key);
+  }
+});
+
+test("a changed file (new mtime) does not reuse the saved upload", async () => {
+  fake.faults.patchStatuses = [413];
+  await assert.rejects(tusUpload(client, file, fast));
+  const later = new Date(Date.now() + 5000);
+  await fs.utimes(file, later, later);
+  fake.requests = [];
+  await tusUpload(client, file, fast);
+  assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 0);
+  assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 1);
+});
+
+test("expired entries are pruned whenever the state file is read; tus DELETE forgets the entry", async () => {
+  const st = new UploadState();
+  const base = { share_url: fake.url, path: file, size: 1, mtime_ms: 1 };
+  st.set("live", { ...base, upload_url: "y", expires_at: Date.now() + 60_000 });
+  await fs.writeFile(stateFile(), JSON.stringify({ version: 1, uploads: { old: { ...base, upload_url: "x", expires_at: 1 }, live: { ...base, upload_url: "y", expires_at: Date.now() + 60_000 } } }));
+  assert.equal(st.get("old"), undefined);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(stateFile(), "utf8")).uploads), ["live"], "reading pruned the expired entry on disk");
+  st.delete("live");
+
+  fake.faults.patchStatuses = [413];
+  await assert.rejects(tusUpload(client, file, fast));
+  const [e] = Object.values(st.entries());
+  const st2 = await fs.stat(file);
+  assert.ok(st.get(uploadKey(fake.url, file, data.length, st2.mtimeMs)));
+  await tusDelete(client, e.upload_url);
+  assert.deepEqual(st.entries(), {});
+  assert.equal(fake.uploads.has(e.upload_url.split("/").pop()!), false);
+});
+
+test("state: null disables the state file", async () => {
+  await tusUpload(client, file, { ...fast, state: null });
+  await assert.rejects(fs.access(stateFile()));
 });
