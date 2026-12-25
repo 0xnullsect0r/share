@@ -37316,6 +37316,13 @@ function retryable(err) {
 function defaultNotice(msg) {
   process.stderr.write(msg + "\n");
 }
+function sameOrigin(url2, base) {
+  try {
+    return new URL(url2).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
 function stateOf(opts) {
   if (opts.state === null) return null;
   return opts.state ?? new UploadState();
@@ -37349,7 +37356,9 @@ async function tusUploadResumable(client, absPathIn, opts = {}) {
   let offset = 0;
   const saved = state ? safely(() => state.get(key), log) : void 0;
   if (saved) {
-    for (; ; ) {
+    if (!sameOrigin(saved.upload_url, client.baseUrl)) {
+      log(`tus: saved upload URL for ${filename} is not on ${client.baseUrl}; starting a new upload`);
+    } else for (; ; ) {
       try {
         const h = await client.raw("HEAD", saved.upload_url, { headers: { ...TUS } });
         if (h.status === 404 || h.status === 410) {

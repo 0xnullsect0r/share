@@ -57,6 +57,14 @@ function defaultNotice(msg: string) {
   process.stderr.write(msg + "\n");
 }
 
+function sameOrigin(url: string, base: string): boolean {
+  try {
+    return new URL(url).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
 function stateOf(opts: TusOptions): UploadState | null {
   if (opts.state === null) return null;
   return opts.state ?? new UploadState();
@@ -108,7 +116,10 @@ export async function tusUploadResumable(client: ShareClient, absPathIn: string,
   // Resume an upload a previous (killed) run left behind, if the server still has it.
   const saved = state ? safely(() => state.get(key), log) : undefined;
   if (saved) {
-    for (;;) {
+    // The bearer token goes with the HEAD/PATCH: only ever to the configured SHARE_URL's origin.
+    if (!sameOrigin(saved.upload_url, client.baseUrl)) {
+      log(`tus: saved upload URL for ${filename} is not on ${client.baseUrl}; starting a new upload`);
+    } else for (;;) {
       try {
         const h = await client.raw("HEAD", saved.upload_url, { headers: { ...TUS } });
         if (h.status === 404 || h.status === 410) {

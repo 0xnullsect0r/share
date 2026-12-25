@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
@@ -247,6 +248,32 @@ test("state entries from before ctime/inode were part of the key are ignored (fr
   assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 0);
   assert.equal(fake.uploads.get(r.id)!.sha256, sha(data));
   forgetUpload(r.key);
+});
+
+test("a saved upload URL on another origin never gets the token: entry dropped, fresh upload", async () => {
+  const seen: http.IncomingHttpHeaders[] = [];
+  const other = http.createServer((req, res) => {
+    seen.push(req.headers);
+    res.writeHead(200, { "Upload-Offset": "0", "Upload-Length": String(data.length), "Tus-Resumable": "1.0.0" });
+    res.end();
+  });
+  await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
+  try {
+    const f = await write(dir, "origin.bin", data);
+    const key = uploadKey(fake.url, f, await fs.stat(f));
+    const evil = `http://127.0.0.1:${(other.address() as any).port}/api/v1/uploads/${"a".repeat(32)}`;
+    new UploadState().set(key, { share_url: fake.url, path: f, size: data.length, mtime_ms: 0, upload_url: evil, expires_at: Date.now() + 60_000 });
+    fake.requests = [];
+    const r = await tusUploadResumable(client, f, { ...fast, notice: () => {} });
+    assert.equal(seen.length, 0, "no request (and no bearer token) to the foreign origin");
+    assert.equal(r.resumedAt, 0);
+    assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 1);
+    assert.equal(fake.uploads.get(r.id)!.sha256, sha(data));
+    assert.ok(new UploadState().get(key)!.upload_url.endsWith(r.id), "the entry now points at the new upload");
+    forgetUpload(r.key);
+  } finally {
+    await new Promise((r) => other.close(r));
+  }
 });
 
 test("expired entries are pruned whenever the state file is read; tus DELETE forgets the entry", async () => {
