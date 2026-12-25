@@ -428,6 +428,7 @@ export class FakeShare {
       if (a.keep_private !== undefined && typeof a.keep_private !== "boolean") return this.send(res, 400, { error: "keep_private must be a boolean", code: "invalid_fields" });
       const keepPrivate = a.keep_private === true;
       if (keepPrivate && a.mode !== "redirect") return this.send(res, 400, { error: "keep_private is only valid with mode redirect", code: "invalid_fields" });
+      if (this.aliases.some((x) => x.path === a.path)) return this.send(res, 409, { error: "alias path already exists", code: "conflict" });
       const target = this.items.get(String(a.item));
       if (!target || target.deleted_at) return this.send(res, 404, { error: "no such item", code: "not_found" });
       const vis = target.meta.visibility ?? "public";

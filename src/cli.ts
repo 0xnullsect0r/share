@@ -2,6 +2,7 @@
 // The `share` command line. `share mcp` runs the stdio MCP server; everything else is a CLI
 // command against the same token API.
 
+import fs from "node:fs";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { itemIdFrom, ShareClient } from "./api.ts";
 import { loadConfig } from "./config.ts";
@@ -241,6 +242,19 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
   if (v.alias && v["alias-prefix"]) throw usage("use --alias (single file) or --alias-prefix (bundle), not both");
   if (v["alias-keep-private"] && !(v.alias || v["alias-prefix"])) throw usage("--alias-keep-private needs --alias or --alias-prefix");
   if (v["alias-keep-private"] && aliasMode !== "redirect") throw usage("--alias-keep-private needs --alias-mode redirect");
+  // Check alias flags against the visibility before uploading, so a refused alias does not leave
+  // a published item behind (same rules as the server).
+  const vis = v.password ? "password" : String(v.visibility ?? "public");
+  if ((v.alias || v["alias-prefix"]) && vis !== "public") {
+    const a = vis === "unlisted" ? "an unlisted" : "a password";
+    if (aliasMode === "serve") throw usage(`serve aliases only work for public items; for ${a} item use --alias-mode redirect --alias-keep-private`);
+    if (!v["alias-keep-private"]) throw usage(`a redirect alias to ${a} item needs --alias-keep-private`);
+  }
+  if (v.alias || v["alias-prefix"]) {
+    const bundle = p.positionals.length > 1 || p.positionals.some((x) => fs.statSync(x, { throwIfNoEntry: false })?.isDirectory());
+    if (v.alias && bundle) throw usage("--alias needs a single file; for a bundle use --alias-prefix");
+    if (v["alias-prefix"] && !bundle) throw usage("--alias-prefix is for bundles; use --alias");
+  }
 
   const c = client();
   const res = await publish(
@@ -262,34 +276,44 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
     limitsFor(io),
   );
 
+  // From here on the item exists: whatever happens to the alias, print the URL and password.
   const aliases: unknown[] = [];
+  let aliasError = "";
   if (v.alias || v["alias-prefix"]) {
-    const isBundle = (res.files ?? 1) > 1 || res.kind === "bundle";
-    if (v.alias && isBundle) throw usage(`published ${res.url}, but --alias needs a single file; for a bundle use --alias-prefix`);
-    if (v["alias-prefix"] && !isBundle) throw usage(`published ${res.url}, but --alias-prefix is for bundles; use --alias`);
-    const file = v.alias ? (await c.getItem(res.id)).primary : "";
-    aliases.push(
-      await c.createAlias({
-        path: normalizeAliasPath(String(v.alias ?? v["alias-prefix"])),
-        item: res.id,
-        file,
-        mode: aliasMode,
-        prefix: Boolean(v["alias-prefix"]),
-        until: (v["alias-until"] as string | undefined) ?? null,
-        ...(v["alias-keep-private"] ? { keep_private: true } : {}),
-      }),
-    );
+    try {
+      const isBundle = (res.files ?? 1) > 1 || res.kind === "bundle";
+      if (v.alias && isBundle) throw usage("--alias needs a single file; for a bundle use --alias-prefix");
+      if (v["alias-prefix"] && !isBundle) throw usage("--alias-prefix is for bundles; use --alias");
+      const file = v.alias ? (await c.getItem(res.id)).primary : "";
+      aliases.push(
+        await c.createAlias({
+          path: normalizeAliasPath(String(v.alias ?? v["alias-prefix"])),
+          item: res.id,
+          file,
+          mode: aliasMode,
+          prefix: Boolean(v["alias-prefix"]),
+          until: (v["alias-until"] as string | undefined) ?? null,
+          ...(v["alias-keep-private"] ? { keep_private: true } : {}),
+        }),
+      );
+    } catch (e) {
+      aliasError = `published, but the alias was not created: ${(e as Error).message ?? String(e)} (add it later with: share alias add ...)`;
+    }
   }
 
   if (v.json) {
     json(io, aliases.length ? { ...res, aliases } : res);
-    return 0;
+  } else {
+    io.out(`${res.url}\n`);
+    if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}\n`);
+    for (const w of res.warnings) io.err(`warning: ${w}\n`);
+    for (const a of aliases as { path: string; mode: string; keep_private?: boolean }[]) {
+      io.err(`alias: ${a.path} (${a.mode}${a.keep_private ? " keep-private" : ""})\n`);
+    }
   }
-  io.out(`${res.url}\n`);
-  if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}\n`);
-  for (const w of res.warnings) io.err(`warning: ${w}\n`);
-  for (const a of aliases as { path: string; mode: string; keep_private?: boolean }[]) {
-    io.err(`alias: ${a.path} (${a.mode}${a.keep_private ? " keep-private" : ""})\n`);
+  if (aliasError) {
+    io.err(`share: ${aliasError}\n`);
+    return 1;
   }
   return 0;
 }

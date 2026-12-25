@@ -7246,12 +7246,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs7, exportName) {
+    function addFormats(ajv, list, fs8, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs7[f]);
+        ajv.addFormat(f, fs8[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7260,6 +7260,7 @@ var require_dist = __commonJS({
 });
 
 // src/cli.ts
+import fs7 from "node:fs";
 import { parseArgs } from "node:util";
 
 // src/errors.ts
@@ -38096,6 +38097,17 @@ async function cmdPut(rest, io, client) {
   if (v.alias && v["alias-prefix"]) throw usage("use --alias (single file) or --alias-prefix (bundle), not both");
   if (v["alias-keep-private"] && !(v.alias || v["alias-prefix"])) throw usage("--alias-keep-private needs --alias or --alias-prefix");
   if (v["alias-keep-private"] && aliasMode !== "redirect") throw usage("--alias-keep-private needs --alias-mode redirect");
+  const vis = v.password ? "password" : String(v.visibility ?? "public");
+  if ((v.alias || v["alias-prefix"]) && vis !== "public") {
+    const a = vis === "unlisted" ? "an unlisted" : "a password";
+    if (aliasMode === "serve") throw usage(`serve aliases only work for public items; for ${a} item use --alias-mode redirect --alias-keep-private`);
+    if (!v["alias-keep-private"]) throw usage(`a redirect alias to ${a} item needs --alias-keep-private`);
+  }
+  if (v.alias || v["alias-prefix"]) {
+    const bundle = p.positionals.length > 1 || p.positionals.some((x) => fs7.statSync(x, { throwIfNoEntry: false })?.isDirectory());
+    if (v.alias && bundle) throw usage("--alias needs a single file; for a bundle use --alias-prefix");
+    if (v["alias-prefix"] && !bundle) throw usage("--alias-prefix is for bundles; use --alias");
+  }
   const c = client();
   const res = await publish(
     c,
@@ -38116,36 +38128,46 @@ async function cmdPut(rest, io, client) {
     limitsFor(io)
   );
   const aliases = [];
+  let aliasError = "";
   if (v.alias || v["alias-prefix"]) {
-    const isBundle = (res.files ?? 1) > 1 || res.kind === "bundle";
-    if (v.alias && isBundle) throw usage(`published ${res.url}, but --alias needs a single file; for a bundle use --alias-prefix`);
-    if (v["alias-prefix"] && !isBundle) throw usage(`published ${res.url}, but --alias-prefix is for bundles; use --alias`);
-    const file2 = v.alias ? (await c.getItem(res.id)).primary : "";
-    aliases.push(
-      await c.createAlias({
-        path: normalizeAliasPath(String(v.alias ?? v["alias-prefix"])),
-        item: res.id,
-        file: file2,
-        mode: aliasMode,
-        prefix: Boolean(v["alias-prefix"]),
-        until: v["alias-until"] ?? null,
-        ...v["alias-keep-private"] ? { keep_private: true } : {}
-      })
-    );
+    try {
+      const isBundle = (res.files ?? 1) > 1 || res.kind === "bundle";
+      if (v.alias && isBundle) throw usage("--alias needs a single file; for a bundle use --alias-prefix");
+      if (v["alias-prefix"] && !isBundle) throw usage("--alias-prefix is for bundles; use --alias");
+      const file2 = v.alias ? (await c.getItem(res.id)).primary : "";
+      aliases.push(
+        await c.createAlias({
+          path: normalizeAliasPath(String(v.alias ?? v["alias-prefix"])),
+          item: res.id,
+          file: file2,
+          mode: aliasMode,
+          prefix: Boolean(v["alias-prefix"]),
+          until: v["alias-until"] ?? null,
+          ...v["alias-keep-private"] ? { keep_private: true } : {}
+        })
+      );
+    } catch (e) {
+      aliasError = `published, but the alias was not created: ${e.message ?? String(e)} (add it later with: share alias add ...)`;
+    }
   }
   if (v.json) {
     json2(io, aliases.length ? { ...res, aliases } : res);
-    return 0;
+  } else {
+    io.out(`${res.url}
+`);
+    if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}
+`);
+    for (const w of res.warnings) io.err(`warning: ${w}
+`);
+    for (const a of aliases) {
+      io.err(`alias: ${a.path} (${a.mode}${a.keep_private ? " keep-private" : ""})
+`);
+    }
   }
-  io.out(`${res.url}
+  if (aliasError) {
+    io.err(`share: ${aliasError}
 `);
-  if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}
-`);
-  for (const w of res.warnings) io.err(`warning: ${w}
-`);
-  for (const a of aliases) {
-    io.err(`alias: ${a.path} (${a.mode}${a.keep_private ? " keep-private" : ""})
-`);
+    return 1;
   }
   return 0;
 }

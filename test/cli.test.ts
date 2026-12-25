@@ -82,9 +82,11 @@ test("put bundle --alias-prefix with redirect mode", async () => {
   const a = fake.reqs("POST", "/api/v1/aliases")[0].json;
   assert.deepEqual({ ...a, item: "?" }, { path: "/dad", item: "?", file: "", mode: "redirect", prefix: true, until: "2027-03-23T00:00:00Z", keep_private: true });
   assert.match(a.item, /^[a-z2-9]{12}$/);
+  fake.requests = [];
   const bad = await run("put", d, "--alias", "/dad/demo.html");
   assert.equal(bad.code, 2);
   assert.match(bad.err, /--alias needs a single file/);
+  assert.equal(fake.requests.length, 0, "checked before anything is uploaded");
 });
 
 test("put --alias-keep-private: needs redirect mode and an alias; the server rejects an unlisted redirect without it", async () => {
@@ -98,8 +100,9 @@ test("put --alias-keep-private: needs redirect mode and an alias; the server rej
   assert.equal(fake.requests.length, 0);
 
   const missing = await run("put", p, "--visibility", "unlisted", "--alias", "/old/notes.txt", "--alias-mode", "redirect");
-  assert.equal(missing.code, 1);
-  assert.match(missing.err, /keep_private/);
+  assert.equal(missing.code, 2);
+  assert.match(missing.err, /a redirect alias to an unlisted item needs --alias-keep-private/);
+  assert.equal(fake.requests.length, 0, "checked before anything is uploaded");
 
   const ok = await run("put", p, "--visibility", "password", "--alias", "/old/notes.txt", "--alias-mode", "redirect", "--alias-keep-private", "--json");
   assert.equal(ok.code, 0, ok.err);
@@ -108,11 +111,30 @@ test("put --alias-keep-private: needs redirect mode and an alias; the server rej
   assert.equal(fake.reqs("POST", "/api/v1/aliases").at(-1)!.json.keep_private, true);
 });
 
-test("put --alias serve for an unlisted item is refused by the server", async () => {
+test("put --alias serve for a non-public item is refused before uploading", async () => {
   const p = await write(dir, "private/serve.txt", "nope");
   const r = await run("put", p, "--visibility", "unlisted", "--alias", "/old/serve.txt");
+  assert.equal(r.code, 2);
+  assert.match(r.err, /serve aliases only work for public items/);
+  const pw = await run("put", p, "--password", "hunter2hunter2", "--alias-prefix", "/old", "--alias-mode", "serve");
+  assert.equal(pw.code, 2);
+  assert.match(pw.err, /serve aliases only work for public items; for a password item use --alias-mode redirect --alias-keep-private/);
+  assert.equal(fake.requests.length, 0);
+});
+
+test("put: if the alias step fails after publishing, the URL and generated password are still printed", async () => {
+  const p = await write(dir, "aliasfail/x.txt", "x");
+  fake.aliases.push({ id: 999, path: "/taken/x.txt" }); // the server answers 409 for this path
+  const r = await run("put", p, "--visibility", "password", "--alias", "/taken/x.txt", "--alias-mode", "redirect", "--alias-keep-private");
   assert.equal(r.code, 1);
-  assert.match(r.err, /only allowed for public items/);
+  assert.match(r.out, new RegExp(`^${fake.url}/[a-z2-9]{12}\\n$`));
+  assert.match(r.err, /password \(generated; send it to Ari by DM only\): [A-Za-z2-9]{18}/);
+  assert.match(r.err, /published, but the alias was not created: .*alias path already exists/);
+
+  const j = await run("put", p, "--visibility", "password", "--alias", "/taken/x.txt", "--alias-mode", "redirect", "--alias-keep-private", "--json");
+  assert.notEqual(j.code, 0);
+  assert.match(JSON.parse(j.out).password, /^[A-Za-z2-9]{18}$/);
+  assert.match(j.err, /published, but the alias was not created/);
 });
 
 test("put of a large file uses tus", async () => {

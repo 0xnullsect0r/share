@@ -395,6 +395,13 @@ refused. A `redirect` alias to an unlisted or password item needs `--keep-privat
 (`--alias-keep-private` on `put`, API field `"keep_private": true`, only valid with mode `redirect`);
 without it the server answers 400. `alias ls` shows it as e.g. `redirect keep-private until …`.
 
+`put` checks the alias flags before uploading anything: `--alias` with an unlisted/password item
+(or `--password`) needs `--alias-mode redirect --alias-keep-private`, `--alias` needs a single file
+and `--alias-prefix` a directory or several paths; otherwise it exits 2 and nothing is published.
+If the item is published but creating the alias still fails (e.g. the alias path is taken), `put`
+prints the URL and any generated password as usual, then
+`share: published, but the alias was not created: …` and exits 1; add the alias with `alias add`.
+
 ```sh
 # one file, old URL keeps serving identical bytes
 share-launch put conquest/Conquest-1.4.mrpack --title "Conquest 1.4" --alias /conquest/Conquest-1.4.mrpack
