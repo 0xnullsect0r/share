@@ -20,17 +20,22 @@ License: AGPL-3.0-or-later (see `LICENSE`).
 
 ## Quick start (for a Claude Code session or a human on the VM)
 
-On Aetheris's host, `pass-cli` has no plain session, so every command runs inside `pass-cli run`
-with an env file that names the token (see [Install](#install-on-the-vm-where-aetheris-runs) for
-creating `share.env`):
+On Aetheris's host every command runs inside `pass-cli run` with an env file that names the token
+(see [Install](#install-on-the-vm-where-aetheris-runs) for creating `~/.config/share/share.env`).
+`pass-cli` must be logged in first, or `pass-cli run` fails with
+`failed to authenticate: non-existent session`. Log in with e.g.
+`PROTON_PASS_KEY_PROVIDER=fs pass-cli login --personal-access-token …`; on Aetheris's brain host,
+`. ~/share-passenv.sh` exports the needed environment and logs in for you.
 
 ```sh
-pass-cli run --env-file share.env -- share-launch token check
-pass-cli run --env-file share.env -- share-launch put ~/paper.md --title "My Paper"
+. ~/share-passenv.sh          # Aetheris's brain host only: log pass-cli in
+pass-cli run --env-file ~/.config/share/share.env -- share-launch token check
+pass-cli run --env-file ~/.config/share/share.env -- share-launch put ~/paper.md --title "My Paper"
 ```
 
-Where `pass-cli` does have a session (or `SHARE_TOKEN` is already exported), drop the
-`pass-cli run --env-file share.env --` prefix:
+Where `SHARE_TOKEN` is already exported, or `share-launch` can read the token itself with
+`pass-cli item view` (pass-cli logged in and on `PATH`), drop the
+`pass-cli run --env-file ~/.config/share/share.env --` prefix:
 
 ```sh
 share-launch token check                                  # confirms the token works
@@ -41,8 +46,8 @@ share-launch update my-paper ~/paper-v2.md                # new version, same UR
 share-launch ls                                           # what's published
 ```
 
-From an MCP client, call `share_publish` with `{"path": "/home/aric/paper.md", "title": "My Paper"}`
-and reply with the `url` it returns.
+From an MCP client, call `share_publish` with `{"path": "~/paper.md", "title": "My Paper"}`
+(an absolute path or `~/…`) and reply with the `url` it returns.
 
 **Rules for whoever publishes (these also appear in the tool descriptions):**
 
@@ -81,23 +86,28 @@ Without root, a per-user install works the same way (this is how Aetheris's brai
 `~/.local/share/share/dist/share.mjs`, `~/.local/share/share/bin/share-launch` and a link
 `~/.local/bin/share-launch`.
 
-Where `pass-cli` has no plain session (Aetheris's host), run the launcher inside `pass-cli run`
-with an env file. Create `share.env` once, readable only by you. It holds a `pass://` reference,
-not the token, and the value needs no quotes even though it contains spaces and parentheses:
+On Aetheris's host, run the launcher inside `pass-cli run` with an env file. `pass-cli` must be
+logged in first (e.g. `PROTON_PASS_KEY_PROVIDER=fs pass-cli login --personal-access-token …`; on
+Aetheris's brain host `. ~/share-passenv.sh` does this). Create the env file once at
+`~/.config/share/share.env` (directory 700, file 600) and always pass its absolute path. It holds a
+`pass://` reference, not the token, and the value needs no quotes even though it contains spaces
+and parentheses:
 
 ```sh
-printf '%s\n' 'SHARE_TOKEN=pass://Aetheris/Share API token (Aetheris)/password' > share.env
-chmod 600 share.env
+install -d -m 700 ~/.config/share
+printf '%s\n' 'SHARE_TOKEN=pass://Aetheris/Share API token (Aetheris)/password' > ~/.config/share/share.env
+chmod 600 ~/.config/share/share.env
 
-pass-cli run --env-file share.env -- share-launch token check
-pass-cli run --env-file share.env -- share-launch put ~/paper.md --title "My Paper"
+pass-cli run --env-file ~/.config/share/share.env -- share-launch token check
+pass-cli run --env-file ~/.config/share/share.env -- share-launch put ~/paper.md --title "My Paper"
 ```
 
 `pass-cli run` resolves the reference and starts `share-launch` with `SHARE_TOKEN` set, so the
 launcher skips its own vault read. (Only that vault read needs `pass-cli` on `PATH`: when
 `share-launch` runs without `SHARE_TOKEN`, it calls `pass-cli item view` itself. Inside
-`pass-cli run` that doesn't matter, because `SHARE_TOKEN` is already set.) Use the same prefix for every command, including `mcp`
-(`"command": "pass-cli", "args": ["run", "--env-file", "/path/to/share.env", "--", "share-launch", "mcp"]`).
+`pass-cli run` that doesn't matter, because `SHARE_TOKEN` is already set.) Use the same prefix
+for every command, including `mcp` (see [MCP client config](#mcp-client-config)).
+`share-launch --version` and `share-launch help` need no token at all.
 
 The launcher finds `share.mjs` at `../dist/share.mjs` relative to its real path, or in its own
 directory, so keeping both files in one folder also works. You can override the location with
@@ -108,20 +118,27 @@ time it starts the server.
 
 ### MCP client config
 
-The server speaks MCP over stdio. Use the command `share-launch mcp`:
+The server speaks MCP over stdio (newline-delimited JSON-RPC on stdin/stdout; logs and errors go
+to stderr). On Aetheris's host, start it inside `pass-cli run` with the absolute env-file path
+(pass-cli must be logged in for the MCP host's user, as above; `~` is not expanded in JSON, so
+write the full home path):
 
 ```json
 {
   "mcpServers": {
     "share": {
-      "command": "share-launch",
-      "args": ["mcp"]
+      "command": "pass-cli",
+      "args": ["run", "--env-file", "<home>/.config/share/share.env", "--", "share-launch", "mcp"]
     }
   }
 }
 ```
 
-With Claude Code: `claude mcp add share -- share-launch mcp`.
+With Claude Code: `claude mcp add share -- pass-cli run --env-file ~/.config/share/share.env -- share-launch mcp`.
+
+Where `share-launch` can read the token itself (or `SHARE_TOKEN` is in the environment), the
+plain form is enough: `"command": "share-launch", "args": ["mcp"]`
+(`claude mcp add share -- share-launch mcp`).
 
 If the MCP host can't run `pass-cli`, pass the token in the environment instead:
 `"env": {"SHARE_TOKEN": "<from Proton Pass>"}`, with `"command": "node"` and
@@ -211,8 +228,8 @@ Returns `{url, download_url, id, visibility, expires_at, sha256, warnings[], kin
 `password` when one was generated.
 
 ```json
-{"path": "/home/aric/paper.md", "title": "On Lighthouses", "paper": {"authors": ["Ari Cummings"], "date": "2026-12-23", "abstract": "…"}}
-{"path": "/home/aric/builds/site", "title": "Demo site", "visibility": "unlisted"}
+{"path": "~/paper.md", "title": "On Lighthouses", "paper": {"authors": ["Ari Cummings"], "date": "2026-12-23", "abstract": "…"}}
+{"path": "~/builds/site", "title": "Demo site", "visibility": "unlisted"}
 {"paths": ["/tmp/report.pdf", "/tmp/data.csv"], "title": "Q4 report", "visibility": "password", "expires_in": "7d"}
 {"content": "# Shopping list\n\n- eggs", "filename": "list.md", "visibility": "unlisted", "expires_in": "24h"}
 ```
@@ -247,7 +264,7 @@ visibility, expiry and counters.
   any old password.
 
 ```json
-{"id": "on-lighthouses", "path": "/home/aric/paper-v2.md"}
+{"id": "on-lighthouses", "path": "~/paper-v2.md"}
 {"id": "on-lighthouses", "visibility": "password"}
 {"id": "q4-report", "expires_in": "never", "comments": "locked"}
 ```
@@ -255,8 +272,9 @@ visibility, expiry and counters.
 ### `share_delete`
 
 `{id}` soft-deletes the item and returns `{id, deleted_at, purge_after}`. Its links return 410
-straight away. It's purged after 30 days, and you can restore it before then with
-`share restore <id>` or from the admin.
+straight away. It's purged after 30 days, and you can restore it before then with the CLI's
+`restore <id>` (e.g. `share-launch restore <id>`) or from the admin. There is no immediate hard
+delete from the MCP tools or the CLI.
 
 ### `share_comments`
 
@@ -365,8 +383,11 @@ on-lighthouses  markdown  public    12 KB   48v/3d  On Lighthouses  https://shar
 The columns are id, kind, visibility, size, views/downloads (`48v/3d`: 48 views, 3 downloads;
 views exclude bots and non-browser clients such as `curl`, once per visitor per day), title and
 URL. Unlisted and password items are included. When there are more results than `--limit`
-(default 20), a last line says `(20 of N)`. `--json` prints the raw `{items, total}`. Exit codes: `0` ok, `1` API or network error, `2` usage or
-config error, `3` blocked by the secret guard.
+(default 20), a last line says `(20 of N)`. With no matching items it prints `no items`.
+`--json` prints the raw `{items, total}`.
+
+Exit codes: `0` ok, `1` API or network error, `2` usage or config error, `3` blocked by the
+secret guard.
 
 Examples:
 
@@ -382,6 +403,28 @@ share-launch comments --hide 42
 share-launch comments on-lighthouses --reply "Thanks, fixed."
 share-launch stats on-lighthouses
 share-launch rm old-thing && share-launch restore old-thing
+```
+
+### `rm` and `restore`
+
+`rm` is a **soft delete**: the item's links return 410 at once, and the server purges it after 30
+days. There is no hard purge from the CLI (or MCP); only the admin can remove an item sooner. `rm`
+prints `deleted <id> (soft delete; restore with \`restore <id>\` until <date>)`; run
+`share-launch restore <id>` before that date to bring it back (it prints the URL again).
+`share-launch ls --deleted` lists soft-deleted items.
+
+### Checking a password item
+
+Opening a password item's URL in a browser shows an unlock form. To check one from a shell, unlock
+it with the API, keep the cookie, then fetch the download URL with it. The unlock request needs an
+`Origin: https://share.aricummings.com` header:
+
+```sh
+jar=$(mktemp)
+curl -s -c "$jar" -H 'Origin: https://share.aricummings.com' -H 'Content-Type: application/json' \
+  -d '{"password":"<password>"}' https://share.aricummings.com/api/v1/public/items/<id>/unlock
+curl -s -b "$jar" -o report.pdf https://share.aricummings.com/<id>/dl/report.pdf
+rm -f "$jar"
 ```
 
 ### Legacy aliases (packs.aricummings.com migration)
@@ -455,6 +498,7 @@ It's a guard against accidents, not a scanner for adversarial input.
 
 | Symptom | Fix |
 |---|---|
+| `failed to authenticate: non-existent session` (from `pass-cli run`) | pass-cli is not logged in for this user. Log in (e.g. `PROTON_PASS_KEY_PROVIDER=fs pass-cli login --personal-access-token …`; on Aetheris's brain host `. ~/share-passenv.sh`), then retry |
 | `SHARE_TOKEN is not set` | Run through `share-launch`, or `export SHARE_TOKEN=…` |
 | `share-launch: SHARE_TOKEN is not set and pass-cli is not installed` | Install pass-cli on the VM, or set `SHARE_TOKEN` |
 | `share-launch: could not read "Share API token (Aetheris)" …` | `pass-cli info` (are you logged in?), and check the item title and vault. `SHARE_PASS_FIELD` if the token is in a different field |
