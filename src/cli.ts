@@ -34,6 +34,7 @@ Usage:
       --alias <legacy path>              serve alias for the published file (single file)
       --alias-prefix <legacy dir>        prefix alias for a bundle
       --alias-mode serve|redirect        default serve   --alias-until <ISO>
+      --alias-keep-private               redirect alias to an unlisted/password item (needs --alias-mode redirect)
       --allow-secret-risk                override the secret guard (only for confirmed false positives)
       --json                             print the full result as JSON
   share update <id|url> [path...] [options]   upload a new version (paths) and/or change metadata (flags)
@@ -51,7 +52,8 @@ Usage:
   share restore <id|url>
   share comments [id] [--status visible|hidden|all] [--hide|--unhide|--delete <comment id>] [--reply <text>]
   share stats <id|url>
-  share alias add <path> <item> [file] [--redirect] [--until <ISO>] [--prefix]
+  share alias add <path> <item> [file] [--redirect] [--keep-private] [--until <ISO>] [--prefix]
+      serve aliases only work for public items; a redirect to an unlisted or password item needs --keep-private
   share alias ls
   share alias rm <alias id>
   share token check
@@ -225,6 +227,7 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
     "no-comments": { type: "boolean" }, comments: { type: "boolean" }, listed: { type: "boolean" },
     "max-downloads": { type: "string" },
     alias: { type: "string" }, "alias-prefix": { type: "string" }, "alias-mode": { type: "string" }, "alias-until": { type: "string" },
+    "alias-keep-private": { type: "boolean" },
     "allow-secret-risk": { type: "boolean" }, json: { type: "boolean" },
   });
   const v = p.values;
@@ -236,6 +239,8 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
   const aliasMode = (v["alias-mode"] ?? "serve") as string;
   if (aliasMode !== "serve" && aliasMode !== "redirect") throw usage("--alias-mode must be serve or redirect");
   if (v.alias && v["alias-prefix"]) throw usage("use --alias (single file) or --alias-prefix (bundle), not both");
+  if (v["alias-keep-private"] && !(v.alias || v["alias-prefix"])) throw usage("--alias-keep-private needs --alias or --alias-prefix");
+  if (v["alias-keep-private"] && aliasMode !== "redirect") throw usage("--alias-keep-private needs --alias-mode redirect");
 
   const c = client();
   const res = await publish(
@@ -271,6 +276,7 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
         mode: aliasMode,
         prefix: Boolean(v["alias-prefix"]),
         until: (v["alias-until"] as string | undefined) ?? null,
+        ...(v["alias-keep-private"] ? { keep_private: true } : {}),
       }),
     );
   }
@@ -282,7 +288,9 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
   io.out(`${res.url}\n`);
   if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}\n`);
   for (const w of res.warnings) io.err(`warning: ${w}\n`);
-  for (const a of aliases as { path: string; mode: string }[]) io.err(`alias: ${a.path} (${a.mode})\n`);
+  for (const a of aliases as { path: string; mode: string; keep_private?: boolean }[]) {
+    io.err(`alias: ${a.path} (${a.mode}${a.keep_private ? " keep-private" : ""})\n`);
+  }
   return 0;
 }
 
@@ -357,14 +365,15 @@ async function cmdAlias(rest: string[], io: Io, client: () => ShareClient): Prom
     if (p.values.json) return json(io, r), 0;
     if (r.aliases.length === 0) io.out("no aliases\n");
     for (const a of r.aliases) {
-      io.out(`${a.id}\t${a.path}${a.prefix ? "/*" : ""}\t-> ${a.item}/${a.file}\t${a.mode}${a.until ? ` until ${a.until}` : ""}\n`);
+      io.out(`${a.id}\t${a.path}${a.prefix ? "/*" : ""}\t-> ${a.item}/${a.file}\t${a.mode}${a.keep_private ? " keep-private" : ""}${a.until ? ` until ${a.until}` : ""}\n`);
     }
     return 0;
   }
   if (sub === "add") {
-    const p = parse(args, { redirect: { type: "boolean" }, until: { type: "string" }, prefix: { type: "boolean" } });
+    const p = parse(args, { redirect: { type: "boolean" }, "keep-private": { type: "boolean" }, until: { type: "string" }, prefix: { type: "boolean" } });
     const [aliasPath, item, file] = p.positionals;
-    if (!aliasPath || !item) throw usage("usage: share alias add <path> <item> [file] [--redirect] [--until <ISO>] [--prefix]");
+    if (!aliasPath || !item) throw usage("usage: share alias add <path> <item> [file] [--redirect] [--keep-private] [--until <ISO>] [--prefix]");
+    if (p.values["keep-private"] && !p.values.redirect) throw usage("--keep-private needs --redirect (serve aliases only work for public items)");
     const r = await client().createAlias({
       path: normalizeAliasPath(aliasPath),
       item: itemIdFrom(item),
@@ -372,6 +381,7 @@ async function cmdAlias(rest: string[], io: Io, client: () => ShareClient): Prom
       mode: p.values.redirect ? "redirect" : "serve",
       prefix: Boolean(p.values.prefix),
       until: (p.values.until as string | undefined) ?? null,
+      ...(p.values["keep-private"] ? { keep_private: true } : {}),
     });
     json(io, r);
     return 0;

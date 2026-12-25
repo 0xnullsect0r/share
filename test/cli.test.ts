@@ -76,14 +76,43 @@ test("put bundle --alias-prefix with redirect mode", async () => {
   const d = path.join(dir, "dadfolder");
   await write(d, "demo.html", "<p>demo</p>");
   await write(d, "notes.txt", "n");
-  const r = await run("put", d, "--visibility", "unlisted", "--alias-prefix", "dad", "--alias-mode", "redirect", "--alias-until", "2027-03-23T00:00:00Z");
+  const r = await run("put", d, "--visibility", "unlisted", "--alias-prefix", "dad", "--alias-mode", "redirect", "--alias-until", "2027-03-23T00:00:00Z", "--alias-keep-private");
   assert.equal(r.code, 0, r.err);
+  assert.match(r.err, /alias: \/dad \(redirect keep-private\)/);
   const a = fake.reqs("POST", "/api/v1/aliases")[0].json;
-  assert.deepEqual({ ...a, item: "?" }, { path: "/dad", item: "?", file: "", mode: "redirect", prefix: true, until: "2027-03-23T00:00:00Z" });
+  assert.deepEqual({ ...a, item: "?" }, { path: "/dad", item: "?", file: "", mode: "redirect", prefix: true, until: "2027-03-23T00:00:00Z", keep_private: true });
   assert.match(a.item, /^[a-z2-9]{12}$/);
   const bad = await run("put", d, "--alias", "/dad/demo.html");
   assert.equal(bad.code, 2);
   assert.match(bad.err, /--alias needs a single file/);
+});
+
+test("put --alias-keep-private: needs redirect mode and an alias; the server rejects an unlisted redirect without it", async () => {
+  const p = await write(dir, "private/notes.txt", "private notes");
+  const noMode = await run("put", p, "--visibility", "unlisted", "--alias", "/old/notes.txt", "--alias-keep-private");
+  assert.equal(noMode.code, 2);
+  assert.match(noMode.err, /--alias-keep-private needs --alias-mode redirect/);
+  const noAlias = await run("put", p, "--alias-keep-private", "--alias-mode", "redirect");
+  assert.equal(noAlias.code, 2);
+  assert.match(noAlias.err, /--alias-keep-private needs --alias or --alias-prefix/);
+  assert.equal(fake.requests.length, 0);
+
+  const missing = await run("put", p, "--visibility", "unlisted", "--alias", "/old/notes.txt", "--alias-mode", "redirect");
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /keep_private/);
+
+  const ok = await run("put", p, "--visibility", "password", "--alias", "/old/notes.txt", "--alias-mode", "redirect", "--alias-keep-private", "--json");
+  assert.equal(ok.code, 0, ok.err);
+  const j = JSON.parse(ok.out);
+  assert.equal(j.aliases[0].keep_private, true);
+  assert.equal(fake.reqs("POST", "/api/v1/aliases").at(-1)!.json.keep_private, true);
+});
+
+test("put --alias serve for an unlisted item is refused by the server", async () => {
+  const p = await write(dir, "private/serve.txt", "nope");
+  const r = await run("put", p, "--visibility", "unlisted", "--alias", "/old/serve.txt");
+  assert.equal(r.code, 1);
+  assert.match(r.err, /only allowed for public items/);
 });
 
 test("put of a large file uses tus", async () => {
@@ -291,6 +320,31 @@ test("alias add / ls / rm", async () => {
   const rm = await run("alias", "rm", String(created.id));
   assert.equal(rm.code, 0);
   assert.equal(fake.requests.at(-1)!.method, "DELETE");
+});
+
+test("alias add --keep-private for an unlisted item; ls shows it; serve or missing flag is refused", async () => {
+  const p = await write(dir, "kp/private.txt", "unlisted body");
+  const put = await run("put", p, "--visibility", "unlisted", "--json");
+  assert.equal(put.code, 0, put.err);
+  const id = JSON.parse(put.out).id;
+
+  const serve = await run("alias", "add", "/kp/a.txt", id, "private.txt");
+  assert.equal(serve.code, 1);
+  assert.match(serve.err, /only allowed for public items/);
+  const plain = await run("alias", "add", "/kp/a.txt", id, "private.txt", "--redirect");
+  assert.equal(plain.code, 1);
+  assert.match(plain.err, /keep_private/);
+  const noRedirect = await run("alias", "add", "/kp/a.txt", id, "private.txt", "--keep-private");
+  assert.equal(noRedirect.code, 2);
+  assert.match(noRedirect.err, /--keep-private needs --redirect/);
+
+  const ok = await run("alias", "add", "/kp/a.txt", id, "private.txt", "--redirect", "--keep-private", "--until", "2027-02-01T00:00:00Z");
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(JSON.parse(ok.out).keep_private, true);
+  assert.deepEqual(fake.reqs("POST", "/api/v1/aliases").at(-1)!.json, { path: "/kp/a.txt", item: id, file: "private.txt", mode: "redirect", prefix: false, until: "2027-02-01T00:00:00Z", keep_private: true });
+  const ls = await run("alias", "ls");
+  assert.match(ls.out, /\/kp\/a\.txt\t-> [a-z2-9]{12}\/private\.txt\tredirect keep-private until 2027-02-01/);
+  assert.match(ls.out, /\/conquest\/x\.mrpack\t-> pack-x\/x\.mrpack\tserve\n/);
 });
 
 test("token check", async () => {

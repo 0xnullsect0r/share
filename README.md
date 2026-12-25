@@ -284,6 +284,7 @@ share put <path...> [options]
     --alias <legacy path>            serve alias for the published file (single file)
     --alias-prefix <legacy dir>      prefix alias for a bundle
     --alias-mode serve|redirect      (default serve)   --alias-until <ISO>
+    --alias-keep-private             redirect alias to an unlisted/password item (with --alias-mode redirect)
     --allow-secret-risk   --json
 share update <id|url> [path...] [options]
     --title <t> --description <d> --author <a> --slug <s>
@@ -299,7 +300,7 @@ share rm <id|url>
 share restore <id|url>
 share comments [id] [--status visible|hidden|all] [--hide|--unhide|--delete <comment id>] [--reply <text>]
 share stats <id|url>
-share alias add <path> <item> [file] [--redirect] [--until <ISO>] [--prefix]
+share alias add <path> <item> [file] [--redirect] [--keep-private] [--until <ISO>] [--prefix]
 share alias ls
 share alias rm <alias id>
 share token check
@@ -388,17 +389,23 @@ packs.aricummings.com is served by Share through an alias table. A `serve` alias
 bytes with a 200 (launchers may not follow redirects). A `redirect` alias sends a 302 to the
 viewer until its `until` date.
 
+Legacy addresses only serve **public** items: a `serve` alias to an unlisted or password item is
+refused. A `redirect` alias to an unlisted or password item needs `--keep-private`
+(`--alias-keep-private` on `put`, API field `"keep_private": true`, only valid with mode `redirect`);
+without it the server answers 400. `alias ls` shows it as e.g. `redirect keep-private until …`.
+
 ```sh
 # one file, old URL keeps serving identical bytes
 share-launch put conquest/Conquest-1.4.mrpack --title "Conquest 1.4" --alias /conquest/Conquest-1.4.mrpack
 
 # a folder as an unlisted bundle; the old folder URL redirects to the viewer for 90 days
 share-launch put dad/ --title "Dad's files" --visibility unlisted \
-  --alias-prefix /dad --alias-mode redirect --alias-until 2027-03-23T00:00:00Z
+  --alias-prefix /dad --alias-mode redirect --alias-keep-private --alias-until 2027-03-23T00:00:00Z
 
 # by hand
 share-launch alias add /conquest/latest.mrpack conquest-1-4 Conquest-1.4.mrpack
 share-launch alias add /conquest conquest "" --prefix          # /conquest/<rest> -> bundle file <rest>
+share-launch alias add /dad/old.pdf k3x9mq2wza7p report.pdf --redirect --keep-private   # password item
 share-launch alias ls
 ```
 

@@ -418,9 +418,18 @@ export class FakeShare {
     if (p === "/api/v1/aliases" && req.method === "POST") {
       const a = rec.json ?? {};
       const keys = ["path", "item", "file", "mode", "prefix", "until"];
-      if (Object.keys(a).sort().join() !== [...keys].sort().join()) return this.send(res, 400, { error: "alias fields", code: "invalid_fields" });
+      const got = Object.keys(a).filter((k) => k !== "keep_private");
+      if (got.sort().join() !== [...keys].sort().join()) return this.send(res, 400, { error: "alias fields", code: "invalid_fields" });
       if (!String(a.path).startsWith("/") || !["serve", "redirect"].includes(a.mode)) return this.send(res, 400, { error: "alias", code: "invalid_fields" });
-      const alias = { id: this.nextAlias++, ...a, created_at: Date.now() };
+      if (a.keep_private !== undefined && typeof a.keep_private !== "boolean") return this.send(res, 400, { error: "keep_private must be a boolean", code: "invalid_fields" });
+      const keepPrivate = a.keep_private === true;
+      if (keepPrivate && a.mode !== "redirect") return this.send(res, 400, { error: "keep_private is only valid with mode redirect", code: "invalid_fields" });
+      const target = this.items.get(String(a.item));
+      if (!target || target.deleted_at) return this.send(res, 404, { error: "no such item", code: "not_found" });
+      const vis = target.meta.visibility ?? "public";
+      if (vis !== "public" && a.mode === "serve") return this.send(res, 400, { error: "serve aliases are only allowed for public items", code: "invalid_fields" });
+      if (vis !== "public" && !keepPrivate) return this.send(res, 400, { error: `item is ${vis}: a redirect alias needs keep_private`, code: "invalid_fields" });
+      const alias = { id: this.nextAlias++, ...a, keep_private: keepPrivate, created_at: Date.now() };
       this.aliases.push(alias);
       return this.send(res, 201, alias);
     }

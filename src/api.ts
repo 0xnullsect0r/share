@@ -63,6 +63,8 @@ export interface Alias {
   mode: "serve" | "redirect";
   prefix: boolean;
   until: string | null;
+  /** Redirect alias to an unlisted or password item (the server requires this flag for those). */
+  keep_private?: boolean;
   created_at?: number;
 }
 
@@ -200,7 +202,7 @@ export class ShareClient {
     return this.call<{ aliases: Alias[] }>("GET", "/api/v1/aliases");
   }
 
-  createAlias(a: { path: string; item: string; file: string; mode: "serve" | "redirect"; prefix: boolean; until: string | null }) {
+  createAlias(a: { path: string; item: string; file: string; mode: "serve" | "redirect"; prefix: boolean; until: string | null; keep_private?: boolean }) {
     return this.call<Alias>("POST", "/api/v1/aliases", { json: a });
   }
 
