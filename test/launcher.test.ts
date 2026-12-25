@@ -83,3 +83,29 @@ test("works through a symlink (installed as /usr/local/bin/share-launch)", async
   const r = await exec("bash", ["--posix", link, "--version"], { env: { PATH: `${nodeDir}:/usr/bin:/bin`, SHARE_TOKEN: "x" } });
   assert.match(r.stdout, /^\d+\.\d+\.\d+/);
 });
+
+test("--version, help and no-arg usage work without a token (no pass-cli lookup)", async () => {
+  // PATH has node but no pass-cli, and SHARE_TOKEN is unset: a token fetch would fail.
+  const tools = path.join(dir, "notoken");
+  await fs.mkdir(tools, { recursive: true });
+  const which = async (t: string) => (await exec("bash", ["-c", `command -v ${t}`])).stdout.trim();
+  for (const t of ["dirname", "readlink", "tr", "sed", "bash"]) await fs.symlink(await which(t), path.join(tools, t)).catch(() => {});
+  await fs.symlink(process.execPath, path.join(tools, "node")).catch(() => {});
+  const launch = (...args: string[]) =>
+    exec(path.join(tools, "bash"), ["--posix", LAUNCH, ...args], { env: { PATH: tools } }).then(
+      (r) => ({ code: 0, ...r }),
+      (e) => ({ code: e.code as number, stdout: e.stdout as string, stderr: e.stderr as string }),
+    );
+  const v = await launch("--version");
+  assert.equal(v.code, 0, v.stderr);
+  assert.match(v.stdout, /^\d+\.\d+\.\d+/);
+  for (const h of ["help", "--help", "-h"]) {
+    const r = await launch(h);
+    assert.equal(r.code, 0, `${h}: ${r.stderr}`);
+    assert.match(r.stdout, /^share .*Usage:/s, h);
+  }
+  const none = await launch();
+  assert.equal(none.code, 2, none.stderr);
+  assert.match(none.stdout, /Usage:/);
+  assert.doesNotMatch(none.stderr, /SHARE_TOKEN/);
+});

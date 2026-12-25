@@ -36,7 +36,13 @@ fi
 
 command -v node >/dev/null 2>&1 || die "node is not on PATH (Node 22 or newer is required)"
 
-if [ -z "${SHARE_TOKEN:-}" ]; then
+# Usage and version need no token: skip the pass-cli lookup for them.
+needs_token=1
+case "${1:-}" in
+  "" | help | --help | -h | version | --version | -v) needs_token=0 ;;
+esac
+
+if [ "$needs_token" = 1 ] && [ -z "${SHARE_TOKEN:-}" ]; then
   command -v pass-cli >/dev/null 2>&1 ||
     die "SHARE_TOKEN is not set and pass-cli is not installed. Install and log in to pass-cli, or export SHARE_TOKEN."
   vault=${SHARE_PASS_VAULT:-Aetheris}
