@@ -25,7 +25,8 @@ On Aetheris's host every command runs inside `pass-cli run` with an env file tha
 `pass-cli` must be logged in first, or `pass-cli run` fails with
 `failed to authenticate: non-existent session`. Log in with e.g.
 `PROTON_PASS_KEY_PROVIDER=fs pass-cli login --personal-access-token …`; on Aetheris's brain host,
-`. ~/share-passenv.sh` exports the needed environment and logs in for you.
+`. ~/share-passenv.sh` exports the needed environment (including `~/.local/bin` on `PATH`, where
+`share-launch` lives; a non-interactive `ssh` session doesn't have it otherwise) and logs in for you.
 
 ```sh
 . ~/share-passenv.sh          # Aetheris's brain host only: log pass-cli in
@@ -86,12 +87,14 @@ share-launch token check
 
 Without root, a per-user install works the same way (this is how Aetheris's brain host has it):
 `~/.local/share/share/dist/share.mjs`, `~/.local/share/share/bin/share-launch` and a link
-`~/.local/bin/share-launch`.
+`~/.local/bin/share-launch`. Make sure `~/.local/bin` is on `PATH` (non-interactive `ssh` sessions
+often lack it), or call `~/.local/bin/share-launch` by its full path.
 
 On Aetheris's host, run the launcher inside `pass-cli run` with an env file. `pass-cli` must be
 logged in first (e.g. `PROTON_PASS_KEY_PROVIDER=fs pass-cli login --personal-access-token …`; on
 Aetheris's brain host `. ~/share-passenv.sh` does this). Create the env file once at
-`~/.config/share/share.env` (directory 700, file 600) and always pass its absolute path. It holds a
+`~/.config/share/share.env` (directory 700, file 600). In a shell `~/.config/share/share.env` is
+fine (the shell expands `~`); in a JSON MCP config, write the absolute path. It holds a
 `pass://` reference, not the token, and the value needs no quotes even though it contains spaces
 and parentheses:
 
@@ -199,8 +202,8 @@ and never prints the value.
   (it still appears in your own `share ls`). `password` gets a random
   id plus a password. If you ask for `password` without giving one, the client generates an
   18-character password and returns it once as `password`. Send it to Ari by DM.
-- **Expiry** (`expires_in` / `--expires`): `30m`, `24h`, `7d`, `2w` (sent as `14d`), a number of
-  seconds, or an ISO date (sent as `expires_at`). After expiry the item returns 410.
+- **Expiry** (`expires_in` / `--expires`): a number with `m`, `h`, `d` or `w` (`30m`, `1h`, `24h`,
+  `7d`, `2w`; weeks are sent as days), a number of seconds, or an ISO date (sent as `expires_at`). After expiry the item returns 410.
 - **Comments** default to on for documents and off for bundles and raw files (decided by the
   server).
 - **Links:** the item page is `/<id>`; the file itself downloads from `/<id>/dl/<filename>`
@@ -330,8 +333,12 @@ share token check
 share mcp
 ```
 
-`put` prints only the URL on stdout. A generated password and any warnings go to stderr, and
-`--json` prints the full result:
+`put` prints only the URL on stdout. A generated password and any warnings go to stderr; the
+password line reads exactly `password (generated; send it to Ari by DM only): <password>`. To keep
+it out of a transcript or log, send stderr to a private file (`umask 077; share-launch put … 2> err`)
+and read the password from there; `sed -n 's/^password (generated[^:]*: //p' err` extracts it.
+`--json` prints the full result, **including the password on stdout**, so don't use `--json` for a
+password item where stdout is logged or relayed:
 
 ```sh
 $ share-launch put report.pdf --visibility password --json
@@ -419,16 +426,22 @@ prints `deleted <id> (soft delete; restore with \`restore <id>\` until <date>)`;
 
 ### Checking a password item
 
-Opening a password item's URL in a browser shows an unlock form. To check one from a shell, unlock
-it with the API, keep the cookie, then fetch the download URL with it. The unlock request needs an
-`Origin: https://share.aricummings.com` header:
+Opening a password item's URL in a browser shows an unlock form. Locked looks like this from a
+shell: the page answers 200 with only the form (no file content) and `/<id>/dl/<filename>` answers
+403. To check the password, unlock with the API, keep the cookie, then fetch the download URL with
+it. The unlock request needs an `Origin: https://share.aricummings.com` header and answers 204 on
+success (401 for a wrong password; repeated failures are rate-limited). Keep the password off the
+command line (shell history, the process list) by putting the body in a private file:
 
 ```sh
-jar=$(mktemp)
-curl -s -c "$jar" -H 'Origin: https://share.aricummings.com' -H 'Content-Type: application/json' \
-  -d '{"password":"<password>"}' https://share.aricummings.com/api/v1/public/items/<id>/unlock
-curl -s -b "$jar" -o report.pdf https://share.aricummings.com/<id>/dl/report.pdf
-rm -f "$jar"
+# err: the stderr file from `share-launch put … --visibility password 2> err`
+d=$(mktemp -d); umask 077
+printf '{"password":"%s"}' "$(sed -n 's/^password (generated[^:]*: //p' err)" > "$d/body.json"
+curl -s -o /dev/null -w '%{http_code}\n' -c "$d/jar" -H 'Origin: https://share.aricummings.com' \
+  -H 'Content-Type: application/json' -d @"$d/body.json" \
+  https://share.aricummings.com/api/v1/public/items/<id>/unlock          # 204
+curl -s -b "$d/jar" -o report.pdf https://share.aricummings.com/<id>/dl/report.pdf
+rm -rf "$d"
 ```
 
 ### Legacy aliases (packs.aricummings.com migration)
