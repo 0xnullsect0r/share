@@ -250,6 +250,33 @@ test("state entries from before ctime/inode were part of the key are ignored (fr
   forgetUpload(r.key);
 });
 
+test("resume HEAD answering 400/403/404/410 starts fresh; 401 (bad token) stays fatal", async () => {
+  const leaveBehind = async () => {
+    fake.faults.patchStatuses = [413]; // fatal: leaves the upload and its state entry behind
+    await assert.rejects(tusUpload(client, file, fast));
+    return Object.values(new UploadState().entries())[0].upload_url.split("/").pop()!;
+  };
+  for (const status of [400, 403, 404, 410]) {
+    const oldId = await leaveBehind();
+    fake.faults.headStatuses = [status];
+    fake.requests = [];
+    const r = await tusUploadResumable(client, file, { ...fast, notice: () => {} });
+    assert.notEqual(r.id, oldId, String(status));
+    assert.equal(r.resumedAt, 0, String(status));
+    assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 1, `${status}: not retried`);
+    assert.equal(fake.uploads.get(r.id)!.sha256, sha(data), String(status));
+    forgetUpload(r.key);
+  }
+  await leaveBehind();
+  fake.faults.headStatuses = [401];
+  fake.requests = [];
+  await assert.rejects(tusUploadResumable(client, file, fast), (e: any) => e.status === 401);
+  assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 0);
+  assert.equal(Object.keys(new UploadState().entries()).length, 1, "401 keeps the entry for the next run");
+  fake.faults.headStatuses = [];
+  for (const k of Object.keys(new UploadState().entries())) forgetUpload(k);
+});
+
 test("a saved upload URL on another origin never gets the token: entry dropped, fresh upload", async () => {
   const seen: http.IncomingHttpHeaders[] = [];
   const other = http.createServer((req, res) => {

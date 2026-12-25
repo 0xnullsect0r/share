@@ -51,6 +51,8 @@ export interface Faults {
   patchStatuses: number[];
   /** Answer the next tus creation requests with these statuses. */
   createStatuses: number[];
+  /** Answer the next upload HEAD requests with these statuses. */
+  headStatuses?: number[];
 }
 
 const RAND = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -266,6 +268,8 @@ export class FakeShare {
       const up = this.uploads.get(um[1]);
       if (!up) return req.resume(), this.send(res, 404, { error: "no upload", code: "not_found" });
       if (req.method === "HEAD") {
+        const hs = this.faults.headStatuses?.shift();
+        if (hs) return this.send(res, hs, { error: "injected", code: "injected" });
         res.writeHead(200, { "Upload-Offset": String(up.offset), "Upload-Length": String(up.length), "Tus-Resumable": "1.0.0", "Cache-Control": "no-store" });
         return res.end();
       }

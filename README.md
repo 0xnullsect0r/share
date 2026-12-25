@@ -170,7 +170,7 @@ and never prints the value.
   never the token. On the next upload of the same unchanged file it asks the server for the
   upload's offset and continues from there, printing
   `resuming upload of <name> at <offset> of <size> bytes` on stderr. If the server no longer has
-  the upload (expired after 24 h, 404/410) or its length differs, the entry is dropped and a new
+  the upload (expired after 24 h, 404/410, or it answers 400/403) or its length differs, the entry is dropped and a new
   upload starts. Changing the file in any way (including a same-size rewrite that keeps the mtime,
   as `cp -p` or `rsync -a` do) also starts a new upload. Entries are removed
   once the item or version is created, and expired ones are pruned whenever the file is read. This

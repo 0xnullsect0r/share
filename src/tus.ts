@@ -122,8 +122,9 @@ export async function tusUploadResumable(client: ShareClient, absPathIn: string,
     } else for (;;) {
       try {
         const h = await client.raw("HEAD", saved.upload_url, { headers: { ...TUS } });
-        if (h.status === 404 || h.status === 410) {
-          log(`tus: saved upload for ${filename} is gone on the server (${h.status}); starting a new upload`);
+        // Gone, expired, not ours or not understood: start over. 401 (bad token) stays fatal below.
+        if (h.status === 400 || h.status === 403 || h.status === 404 || h.status === 410) {
+          log(`tus: saved upload for ${filename} is not usable on the server (${h.status}); starting a new upload`);
           break;
         }
         if (h.status !== 200 && h.status !== 204) throw toShareError(h, "HEAD", "/api/v1/uploads/<id>");
