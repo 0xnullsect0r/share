@@ -42,6 +42,6 @@ export const FAKE = {
   stripe: "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc",
   stripeR: "rk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc",
   slack: "xox" + "b-" + "1234567890-abcdefghij",
-  pem: "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----",
-  rsa: "-----BEGIN " + "RSA PRIVATE KEY-----",
+  pem: "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n-----END OPENSSH PRIVATE KEY-----",
+  rsa: "-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED",
 };

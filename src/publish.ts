@@ -167,8 +167,9 @@ async function runGuard(source: Source, allow: boolean | undefined): Promise<str
     source.type === "content"
       ? await guardFiles([{ relPath: source.filename, content: source.content }])
       : await guardFiles(source.files.map((f) => ({ absPath: f.absPath, relPath: f.relPath })));
-  if (findings.length === 0) return [];
-  const lines = findings.map(formatFinding);
+  const warned = findings.filter((f) => f.level === "warn").map((f) => `secret guard: ${formatFinding(f)} (check before sharing the link)`);
+  const lines = findings.filter((f) => f.level !== "warn").map(formatFinding);
+  if (lines.length === 0) return warned;
   if (!allow) {
     throw new ShareError(
       `Secret guard blocked the publish (nothing was uploaded):\n- ${lines.join("\n- ")}\n` +
@@ -176,7 +177,7 @@ async function runGuard(source: Source, allow: boolean | undefined): Promise<str
       "secret_risk",
     );
   }
-  return lines.map((l) => `secret guard overridden: ${l}`);
+  return [...lines.map((l) => `secret guard overridden: ${l}`), ...warned];
 }
 
 export function generatePassword(): string {
