@@ -289,6 +289,7 @@ export async function publish(client: ShareClient, input: PublishInput, limits: 
 export interface UpdateResult {
   id: string;
   url: string;
+  download_url?: string;
   previous_id?: string;
   visibility: string;
   version: number;
@@ -326,6 +327,9 @@ export async function update(client: ShareClient, id: string, input: UpdateInput
     const { source, cleanup } = await prepareSource(input, input.paper, limits);
     try {
       warnings = [...source.warnings, ...(await runGuard(source, input.allow_secret_risk))];
+      // Fetch the item first: fails fast on a wrong id before any upload, and lets us warn when
+      // the primary file name (and so its /dl/<filename> download URL) changes.
+      const before = await client.getItem(currentId);
       if (source.type === "content") {
         item = await client.addVersionJson(currentId, { content: source.content, filename: source.filename });
       } else {
@@ -335,6 +339,13 @@ export async function update(client: ShareClient, id: string, input: UpdateInput
         item = (await sendFiles(client, source.files, meta, limits, currentId)).item;
       }
       if (input.paper) fields.paper = paperMeta(input.paper, source.type === "files" ? source.cover : undefined);
+      if (item && before.primary && item.primary && before.primary !== item.primary) {
+        const oldDl = before.files?.find((f) => f.path === before.primary)?.download_url ?? `${before.url}/dl/${before.primary}`;
+        warnings.push(
+          `the primary file name changed from "${before.primary}" to "${item.primary}": the old download link ${oldDl} now returns 404 ` +
+            "(the item page URL is unchanged). Upload with the same file name to keep shared download links working.",
+        );
+      }
     } finally {
       await cleanup();
     }
@@ -345,9 +356,11 @@ export async function update(client: ShareClient, id: string, input: UpdateInput
 
   if (Object.keys(fields).length > 0) item = await client.patchItem(currentId, fields);
   if (!item) throw usage("nothing to update: give metadata fields and/or a path/paths/content for a new version");
+  const dl = item.files?.find((f) => f.path === item!.primary)?.download_url;
   const out: UpdateResult = {
     id: item.id,
     url: item.url,
+    ...(dl ? { download_url: dl } : {}),
     visibility: item.visibility,
     version: item.version,
     expires_at: isoOrNull(item.expires_at),

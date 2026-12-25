@@ -37487,6 +37487,7 @@ async function update(client, id, input2, limits = DEFAULT_LIMITS) {
     const { source: source2, cleanup } = await prepareSource(input2, input2.paper, limits);
     try {
       warnings = [...source2.warnings, ...await runGuard(source2, input2.allow_secret_risk)];
+      const before = await client.getItem(currentId);
       if (source2.type === "content") {
         item = await client.addVersionJson(currentId, { content: source2.content, filename: source2.filename });
       } else {
@@ -37496,6 +37497,12 @@ async function update(client, id, input2, limits = DEFAULT_LIMITS) {
         item = (await sendFiles(client, source2.files, meta3, limits, currentId)).item;
       }
       if (input2.paper) fields.paper = paperMeta(input2.paper, source2.type === "files" ? source2.cover : void 0);
+      if (item && before.primary && item.primary && before.primary !== item.primary) {
+        const oldDl = before.files?.find((f) => f.path === before.primary)?.download_url ?? `${before.url}/dl/${before.primary}`;
+        warnings.push(
+          `the primary file name changed from "${before.primary}" to "${item.primary}": the old download link ${oldDl} now returns 404 (the item page URL is unchanged). Upload with the same file name to keep shared download links working.`
+        );
+      }
     } finally {
       await cleanup();
     }
@@ -37505,9 +37512,11 @@ async function update(client, id, input2, limits = DEFAULT_LIMITS) {
   }
   if (Object.keys(fields).length > 0) item = await client.patchItem(currentId, fields);
   if (!item) throw usage("nothing to update: give metadata fields and/or a path/paths/content for a new version");
+  const dl = item.files?.find((f) => f.path === item.primary)?.download_url;
   const out = {
     id: item.id,
     url: item.url,
+    ...dl ? { download_url: dl } : {},
     visibility: item.visibility,
     version: item.version,
     expires_at: isoOrNull(item.expires_at),
@@ -37699,6 +37708,15 @@ Usage:
       --alias-mode serve|redirect        default serve   --alias-until <ISO>
       --allow-secret-risk                override the secret guard (only for confirmed false positives)
       --json                             print the full result as JSON
+  share update <id|url> [path...] [options]   upload a new version (paths) and/or change metadata (flags)
+      --title <t> --description <d> --author <a> --slug <s>
+      --visibility public|unlisted|password   --password <p>   (password without one: generated, printed once)
+      --expires 30m|24h|7d|2w|<seconds>|<ISO date>|never
+      --max-downloads <n>|none
+      --comments | --no-comments | --locked     --listed | --unlisted (index listing only)
+      --allow-secret-risk   --json
+      public -> unlisted/password gives the item a new id; the old address stops working.
+      The download URL is /dl/<filename>: a new version with another file name breaks old download links.
   share ls [query] [--limit n] [--kind k] [--visibility v] [--deleted] [--json]
   share get <id|url>
   share rm <id|url>
@@ -37760,6 +37778,8 @@ async function main(argv, io) {
       }
       case "put":
         return await cmdPut(rest, io, client);
+      case "update":
+        return await cmdUpdate(rest, io, client);
       case "ls": {
         const p = parse3(rest, {
           limit: { type: "string" },
@@ -37950,6 +37970,72 @@ async function cmdPut(rest, io, client) {
   for (const w of res.warnings) io.err(`warning: ${w}
 `);
   for (const a of aliases) io.err(`alias: ${a.path} (${a.mode})
+`);
+  return 0;
+}
+async function cmdUpdate(rest, io, client) {
+  const p = parse3(rest, {
+    title: { type: "string" },
+    description: { type: "string" },
+    author: { type: "string" },
+    slug: { type: "string" },
+    visibility: { type: "string" },
+    password: { type: "string" },
+    expires: { type: "string" },
+    "max-downloads": { type: "string" },
+    comments: { type: "boolean" },
+    "no-comments": { type: "boolean" },
+    locked: { type: "boolean" },
+    listed: { type: "boolean" },
+    unlisted: { type: "boolean" },
+    "allow-secret-risk": { type: "boolean" },
+    json: { type: "boolean" }
+  });
+  const v = p.values;
+  const [rawId, ...paths] = p.positionals;
+  if (!rawId) throw usage("usage: share update <id|url> [path...] [options]");
+  if (v.visibility && !["public", "unlisted", "password"].includes(String(v.visibility))) {
+    throw usage("--visibility must be public, unlisted or password");
+  }
+  if ([v.comments, v["no-comments"], v.locked].filter(Boolean).length > 1) throw usage("use only one of --comments, --no-comments, --locked");
+  if (v.listed && v.unlisted) throw usage("use --listed or --unlisted, not both");
+  let maxDownloads;
+  if (v["max-downloads"] !== void 0) {
+    const m = String(v["max-downloads"]).trim().toLowerCase();
+    if (m === "none" || m === "null" || m === "unlimited") maxDownloads = null;
+    else if (/^\d+$/.test(m) && Number(m) > 0) maxDownloads = Number(m);
+    else throw usage("--max-downloads must be a positive number or none");
+  }
+  const input2 = {
+    title: v.title,
+    description: v.description,
+    author: v.author,
+    slug: v.slug,
+    visibility: v.visibility,
+    password: v.password,
+    expires_in: v.expires,
+    max_downloads: maxDownloads,
+    comments: v.locked ? "locked" : v["no-comments"] ? false : v.comments ? true : void 0,
+    listed: v.listed ? true : v.unlisted ? false : void 0,
+    allow_secret_risk: Boolean(v["allow-secret-risk"])
+  };
+  if (paths.length === 1) input2.path = paths[0];
+  else if (paths.length > 1) input2.paths = paths;
+  const id = itemIdFrom(rawId);
+  const res = await update(client(), id, input2, io.limits ?? DEFAULT_LIMITS);
+  if (v.json) {
+    json2(io, res);
+    return 0;
+  }
+  io.out(`${res.url}
+`);
+  if (res.previous_id) {
+    io.err(`new id: ${res.id} (was ${res.previous_id}); the old address no longer works, so send the new link
+`);
+  }
+  if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}
+`);
+  for (const w of res.warnings) io.err(`warning: ${w}
 `);
   return 0;
 }

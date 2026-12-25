@@ -91,6 +91,124 @@ test("put of a large file uses tus", async () => {
   assert.ok(fake.reqs("PATCH", "/api/v1/uploads/").length >= 3);
 });
 
+test("update: flags PATCH the metadata; never/none clear; --locked and --unlisted", async () => {
+  await run("put", await write(dir, "upd/cupd.md", "# v1"), "--title", "Cupd", "--expires", "7d", "--max-downloads", "5");
+  fake.requests = [];
+  const r = await run("update", "cupd", "--title", "Cupd 2", "--description", "D2", "--author", "B", "--expires", "never", "--max-downloads", "none", "--locked", "--unlisted");
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, `${fake.url}/cupd\n`);
+  assert.equal(r.err, "");
+  assert.deepEqual(fake.reqs("PATCH", "/api/v1/items/cupd")[0].json, {
+    title: "Cupd 2", description: "D2", author: "B", listed: false, comments: "locked", max_downloads: null, expires_at: null,
+  });
+  assert.equal(fake.reqs("POST", "/api/v1/items/cupd/versions").length, 0);
+  const it = fake.items.get("cupd")!;
+  assert.equal(it.meta.expires_at, null);
+  assert.equal(it.meta.max_downloads, null);
+
+  fake.requests = [];
+  const r2 = await run("update", `${fake.url}/cupd`, "--expires", "24h", "--max-downloads", "3", "--no-comments", "--listed", "--slug", "cupd-x", "--json");
+  assert.equal(r2.code, 0, r2.err);
+  assert.deepEqual(fake.reqs("PATCH", "/api/v1/items/cupd")[0].json, { slug: "cupd-x", listed: true, comments: false, max_downloads: 3, expires_in: "24h" });
+  const j = JSON.parse(r2.out);
+  assert.equal(j.id, "cupd");
+  assert.equal(j.comments, "off");
+  assert.equal(j.listed, true);
+  assert.equal(j.download_url, `${fake.url}/cupd/dl/cupd.md`);
+
+  const c = await run("update", "cupd", "--comments");
+  assert.equal(c.code, 0, c.err);
+  assert.deepEqual(fake.requests.at(-1)!.json, { comments: true });
+});
+
+test("update with a path uploads a new version; same filename keeps the download link, a new one warns", async () => {
+  await run("put", await write(dir, "uv1/report.txt", "v1"), "--title", "Report V");
+  fake.requests = [];
+  const r = await run("update", "report-v", await write(dir, "uv2/report.txt", "version two"));
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, `${fake.url}/report-v\n`);
+  assert.equal(r.err, "");
+  const vp = fake.reqs("POST", "/api/v1/items/report-v/versions")[0];
+  assert.deepEqual(vp.multipart!.meta, {});
+  assert.deepEqual(vp.multipart!.files.map((f) => f.filename), ["report.txt"]);
+  assert.equal(fake.reqs("PATCH", "/api/v1/items/").length, 0);
+  assert.equal(fake.items.get("report-v")!.version, 2);
+
+  const r2 = await run("update", "report-v", await write(dir, "uv3/report-final.txt", "v3"), "--title", "Report Final", "--json");
+  assert.equal(r2.code, 0, r2.err);
+  const j = JSON.parse(r2.out);
+  assert.equal(j.version, 3);
+  assert.equal(j.title, "Report Final");
+  assert.equal(j.download_url, `${fake.url}/report-v/dl/report-final.txt`);
+  assert.equal(j.warnings.length, 1);
+  assert.match(j.warnings[0], new RegExp(`old download link ${fake.url}/report-v/dl/report\\.txt now returns 404`));
+
+  // several paths make a bundle version
+  const r3 = await run("update", "report-v", await write(dir, "uv4/a.md", "a"), await write(dir, "uv4/b.md", "b"));
+  assert.equal(r3.code, 0, r3.err);
+  const mp = fake.reqs("POST", "/api/v1/items/report-v/versions").at(-1)!.multipart!;
+  assert.deepEqual(mp.meta, { bundle: true });
+  assert.deepEqual(mp.files.map((f) => f.filename).sort(), ["a.md", "b.md"]);
+});
+
+test("update: the secret guard blocks a version (exit 3, nothing sent); big files go through tus", async () => {
+  await run("put", await write(dir, "ug1/guarded.txt", "ok"), "--title", "Guarded");
+  fake.requests = [];
+  const bad = await run("update", "guarded", await write(dir, "ug2/guarded.txt", `OPENAI_API_KEY=${FAKE.openai}\n`));
+  assert.equal(bad.code, 3);
+  assert.match(bad.err, /Secret guard blocked/);
+  assert.equal(fake.requests.length, 0);
+
+  const big = await write(dir, "ug3/guarded.txt", bytes(50 * KB, 9));
+  const r = await run("update", "guarded", big);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(fake.reqs("PATCH", "/api/v1/uploads/").length >= 3);
+  assert.equal(fake.reqs("POST", "/api/v1/items/guarded/versions")[0].json.uploads[0].path, "guarded.txt");
+});
+
+test("update --visibility password: generated password like put, new id reported", async () => {
+  await run("put", await write(dir, "uvis/private.md", "# p"), "--title", "Now Private Doc");
+  fake.requests = [];
+  const r = await run("update", "now-private-doc", "--visibility", "password");
+  assert.equal(r.code, 0, r.err);
+  const newId = r.out.trim().slice(fake.url.length + 1);
+  assert.match(newId, /^[a-z2-9]{12}$/);
+  assert.equal(fake.items.get(newId)!.meta.title, "Now Private Doc");
+  assert.equal(fake.items.has("now-private-doc"), false);
+  assert.match(r.err, new RegExp(`new id: ${newId} \\(was now-private-doc\\); the old address no longer works`));
+  const pw = /password \(generated; send it to Ari by DM only\): ([A-Za-z2-9]{18})/.exec(r.err);
+  assert.ok(pw, r.err);
+  assert.deepEqual(fake.reqs("PATCH", "/api/v1/items/now-private-doc")[0].json, { visibility: "password", password: pw![1] });
+
+  await run("put", await write(dir, "uvis/unl.md", "# u"), "--title", "Goes Unlisted");
+  const u = await run("update", "goes-unlisted", "--visibility", "unlisted", "--json");
+  assert.equal(u.code, 0, u.err);
+  const j = JSON.parse(u.out);
+  assert.equal(j.previous_id, "goes-unlisted");
+  assert.equal(j.visibility, "unlisted");
+  assert.equal(j.password, undefined);
+
+  const given = await run("update", j.id, "--password", "hunter22hunter22");
+  assert.equal(given.code, 0, given.err);
+  assert.doesNotMatch(given.err, /generated/);
+  assert.deepEqual(fake.requests.at(-1)!.json, { visibility: "password", password: "hunter22hunter22" });
+});
+
+test("update usage errors exit 2", async () => {
+  assert.equal((await run("update")).code, 2);
+  assert.equal((await run("update", "x", "--visibility", "secret")).code, 2);
+  assert.equal((await run("update", "x", "--comments", "--locked")).code, 2);
+  assert.equal((await run("update", "x", "--listed", "--unlisted")).code, 2);
+  assert.equal((await run("update", "x", "--max-downloads", "lots")).code, 2);
+  assert.equal((await run("update", "x", "--visibility", "public", "--password", "p")).code, 2);
+  const none = await run("update", "x");
+  assert.equal(none.code, 2);
+  assert.match(none.err, /nothing to update/);
+  const missing = await run("update", "no-such-item", "--title", "T");
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /404/);
+});
+
 test("ls, get, stats, rm, restore", async () => {
   await run("put", await write(dir, "lsme.md", "# x"), "--title", "Ls Me");
   const ls = await run("ls", "ls");

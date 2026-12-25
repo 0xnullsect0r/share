@@ -7,7 +7,7 @@ import { itemIdFrom, ShareClient } from "./api.ts";
 import { loadConfig } from "./config.ts";
 import { ShareError, usage } from "./errors.ts";
 import { runStdio } from "./mcp.ts";
-import { DEFAULT_LIMITS, publish, type Limits, type Visibility } from "./publish.ts";
+import { DEFAULT_LIMITS, publish, update, type Limits, type UpdateInput, type Visibility } from "./publish.ts";
 import { VERSION } from "./version.ts";
 
 export interface Io {
@@ -30,6 +30,15 @@ Usage:
       --alias-mode serve|redirect        default serve   --alias-until <ISO>
       --allow-secret-risk                override the secret guard (only for confirmed false positives)
       --json                             print the full result as JSON
+  share update <id|url> [path...] [options]   upload a new version (paths) and/or change metadata (flags)
+      --title <t> --description <d> --author <a> --slug <s>
+      --visibility public|unlisted|password   --password <p>   (password without one: generated, printed once)
+      --expires 30m|24h|7d|2w|<seconds>|<ISO date>|never
+      --max-downloads <n>|none
+      --comments | --no-comments | --locked     --listed | --unlisted (index listing only)
+      --allow-secret-risk   --json
+      public -> unlisted/password gives the item a new id; the old address stops working.
+      The download URL is /dl/<filename>: a new version with another file name breaks old download links.
   share ls [query] [--limit n] [--kind k] [--visibility v] [--deleted] [--json]
   share get <id|url>
   share rm <id|url>
@@ -99,6 +108,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
       }
       case "put":
         return await cmdPut(rest, io, client);
+      case "update":
+        return await cmdUpdate(rest, io, client);
       case "ls": {
         const p = parse(rest, {
           limit: { type: "string" }, kind: { type: "string" }, visibility: { type: "string" },
@@ -266,6 +277,63 @@ async function cmdPut(rest: string[], io: Io, client: () => ShareClient): Promis
   if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}\n`);
   for (const w of res.warnings) io.err(`warning: ${w}\n`);
   for (const a of aliases as { path: string; mode: string }[]) io.err(`alias: ${a.path} (${a.mode})\n`);
+  return 0;
+}
+
+async function cmdUpdate(rest: string[], io: Io, client: () => ShareClient): Promise<number> {
+  const p = parse(rest, {
+    title: { type: "string" }, description: { type: "string" }, author: { type: "string" }, slug: { type: "string" },
+    visibility: { type: "string" }, password: { type: "string" }, expires: { type: "string" },
+    "max-downloads": { type: "string" },
+    comments: { type: "boolean" }, "no-comments": { type: "boolean" }, locked: { type: "boolean" },
+    listed: { type: "boolean" }, unlisted: { type: "boolean" },
+    "allow-secret-risk": { type: "boolean" }, json: { type: "boolean" },
+  });
+  const v = p.values;
+  const [rawId, ...paths] = p.positionals;
+  if (!rawId) throw usage("usage: share update <id|url> [path...] [options]");
+  if (v.visibility && !["public", "unlisted", "password"].includes(String(v.visibility))) {
+    throw usage("--visibility must be public, unlisted or password");
+  }
+  if ([v.comments, v["no-comments"], v.locked].filter(Boolean).length > 1) throw usage("use only one of --comments, --no-comments, --locked");
+  if (v.listed && v.unlisted) throw usage("use --listed or --unlisted, not both");
+
+  let maxDownloads: number | null | undefined;
+  if (v["max-downloads"] !== undefined) {
+    const m = String(v["max-downloads"]).trim().toLowerCase();
+    if (m === "none" || m === "null" || m === "unlimited") maxDownloads = null;
+    else if (/^\d+$/.test(m) && Number(m) > 0) maxDownloads = Number(m);
+    else throw usage("--max-downloads must be a positive number or none");
+  }
+
+  const input: UpdateInput = {
+    title: v.title as string | undefined,
+    description: v.description as string | undefined,
+    author: v.author as string | undefined,
+    slug: v.slug as string | undefined,
+    visibility: v.visibility as Visibility | undefined,
+    password: v.password as string | undefined,
+    expires_in: v.expires as string | undefined,
+    max_downloads: maxDownloads,
+    comments: v.locked ? "locked" : v["no-comments"] ? false : v.comments ? true : undefined,
+    listed: v.listed ? true : v.unlisted ? false : undefined,
+    allow_secret_risk: Boolean(v["allow-secret-risk"]),
+  };
+  if (paths.length === 1) input.path = paths[0];
+  else if (paths.length > 1) input.paths = paths;
+
+  const id = itemIdFrom(rawId);
+  const res = await update(client(), id, input, io.limits ?? DEFAULT_LIMITS);
+  if (v.json) {
+    json(io, res);
+    return 0;
+  }
+  io.out(`${res.url}\n`);
+  if (res.previous_id) {
+    io.err(`new id: ${res.id} (was ${res.previous_id}); the old address no longer works, so send the new link\n`);
+  }
+  if (res.password) io.err(`password (generated; send it to Ari by DM only): ${res.password}\n`);
+  for (const w of res.warnings) io.err(`warning: ${w}\n`);
   return 0;
 }
 
