@@ -322,6 +322,33 @@ test("expired entries are pruned whenever the state file is read; tus DELETE for
   assert.equal(fake.uploads.has(e.upload_url.split("/").pop()!), false);
 });
 
+test("a failed state-file rewrite while pruning an expired entry does not block resuming", async () => {
+  fake.faults.patchStatuses = [413]; // leaves the upload and its entry behind
+  await assert.rejects(tusUpload(client, file, fast));
+  const j = JSON.parse(await fs.readFile(stateFile(), "utf8"));
+  j.uploads.expired = { share_url: fake.url, path: "/x", size: 1, mtime_ms: 1, upload_url: "x", expires_at: 1 };
+  await fs.writeFile(stateFile(), JSON.stringify(j));
+  const st = new UploadState();
+  (st as any).write = () => {
+    throw new Error("EROFS: read-only file system");
+  };
+  const errs: string[] = [];
+  const orig = process.stderr.write;
+  process.stderr.write = ((m: string) => (errs.push(String(m)), true)) as any;
+  fake.requests = [];
+  let r;
+  try {
+    r = await tusUploadResumable(client, file, { ...fast, state: st, notice: () => {} });
+  } finally {
+    process.stderr.write = orig;
+  }
+  assert.equal(fake.reqs("POST", "/api/v1/uploads").length, 0, "resumed the saved upload");
+  assert.equal(fake.reqs("HEAD", "/api/v1/uploads/").length, 1);
+  assert.equal(fake.uploads.get(r.id)!.sha256, sha(data));
+  assert.ok(errs.some((m) => /warning: .*upload state.*EROFS/.test(m)), errs.join(""));
+  await fs.rm(stateFile(), { force: true });
+});
+
 test("state: null disables the state file", async () => {
   await tusUpload(client, file, { ...fast, state: null });
   await assert.rejects(fs.access(stateFile()));

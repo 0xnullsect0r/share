@@ -37248,7 +37248,14 @@ var UploadState = class {
         pruned = true;
       }
     }
-    if (pruned) this.write(st);
+    if (pruned) {
+      try {
+        this.write(st);
+      } catch (err) {
+        process.stderr.write(`share: warning: could not rewrite upload state file ${this.file}: ${err instanceof Error ? err.message : String(err)}
+`);
+      }
+    }
     return st;
   }
   write(st) {

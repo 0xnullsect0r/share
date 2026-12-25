@@ -81,7 +81,15 @@ export class UploadState {
         pruned = true;
       }
     }
-    if (pruned) this.write(st);
+    if (pruned) {
+      // Best-effort: the expired entries are dropped from what we return either way, so a failed
+      // rewrite (read-only state dir, ...) must not stop the live entries from being used.
+      try {
+        this.write(st);
+      } catch (err) {
+        process.stderr.write(`share: warning: could not rewrite upload state file ${this.file}: ${err instanceof Error ? err.message : String(err)}\n`);
+      }
+    }
     return st;
   }
 
