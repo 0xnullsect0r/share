@@ -37810,7 +37810,7 @@ function createServer(getClient, limits = DEFAULT_LIMITS) {
     "share_delete",
     {
       title: "Delete a Share item",
-      description: "Soft-delete an item: its links return 410 at once and it is purged after 30 days. Ari can restore it from admin (or `share restore <id>`) until then.",
+      description: "Soft-delete an item: its links return 410 at once and it is purged after 30 days. Ari can restore it from admin (or the CLI's `restore <id>`) until then.",
       inputSchema: { id: external_exports.string().describe("Item id or URL.") },
       annotations: { destructiveHint: true }
     },
@@ -37990,7 +37990,7 @@ async function main(argv, io) {
         if (!p.positionals[0]) throw usage("usage: share rm <id|url>");
         const r = await client().deleteItem(itemIdFrom(p.positionals[0]));
         if (p.values.json) return json2(io, r), 0;
-        io.out(`deleted ${r.id} (restorable until ${new Date(Number(r.purge_after)).toISOString()}; share restore ${r.id})
+        io.out(`deleted ${r.id} (soft delete; restore with \`restore ${r.id}\` until ${new Date(Number(r.purge_after)).toISOString()})
 `);
         return 0;
       }

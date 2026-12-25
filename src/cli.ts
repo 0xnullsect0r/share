@@ -155,7 +155,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         if (!p.positionals[0]) throw usage("usage: share rm <id|url>");
         const r = await client().deleteItem(itemIdFrom(p.positionals[0]));
         if (p.values.json) return json(io, r), 0;
-        io.out(`deleted ${r.id} (restorable until ${new Date(Number(r.purge_after)).toISOString()}; share restore ${r.id})\n`);
+        io.out(`deleted ${r.id} (soft delete; restore with \`restore ${r.id}\` until ${new Date(Number(r.purge_after)).toISOString()})\n`);
         return 0;
       }
       case "restore": {

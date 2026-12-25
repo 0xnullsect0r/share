@@ -311,7 +311,7 @@ test("ls, get, stats, rm, restore", async () => {
   const s = await run("stats", `${fake.url}/ls-me`);
   assert.equal(JSON.parse(s.out).downloads, 2);
   const rm = await run("rm", "ls-me");
-  assert.match(rm.out, /^deleted ls-me \(restorable until \d{4}-/);
+  assert.match(rm.out, /^deleted ls-me \(soft delete; restore with `restore ls-me` until \d{4}-[^)]*\)\n$/);
   const del = await run("ls", "--deleted", "--json");
   assert.ok(JSON.parse(del.out).items.some((i: any) => i.id === "ls-me"));
   assert.deepEqual(fake.requests.at(-1)!.query, { deleted: "1", limit: "20" });

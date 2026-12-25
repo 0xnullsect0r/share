@@ -160,7 +160,7 @@ export function createServer(getClient: () => ShareClient, limits: Limits = DEFA
     "share_delete",
     {
       title: "Delete a Share item",
-      description: "Soft-delete an item: its links return 410 at once and it is purged after 30 days. Ari can restore it from admin (or `share restore <id>`) until then.",
+      description: "Soft-delete an item: its links return 410 at once and it is purged after 30 days. Ari can restore it from admin (or the CLI's `restore <id>`) until then.",
       inputSchema: { id: z.string().describe("Item id or URL.") },
       annotations: { destructiveHint: true },
     },
